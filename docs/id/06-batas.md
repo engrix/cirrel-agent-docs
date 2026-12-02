@@ -1,154 +1,218 @@
 # Batas
 
-## 1. Batas keras
-
-Ini angka yang dipilih, dan ada alasannya.
-
-| Batas | Nilai | Kenapa angka ini |
-|---|---|---|
-| Ukuran foto | 6 MB | Di atas ini payload vision jadi tidak andal; ditolak, bukan dipotong |
-| Ukuran voice note | 12 MB | Alasan sama untuk audio |
-| Ukuran PDF | 20 MB | Bot API Telegram membatasi unduhan bot sendiri di 20 MB. Bukan pilihan produk |
-| Album | 10 foto, debounce 1,2 detik | Tunggu sisa grupnya, lalu jawab sekali alih-alih sepuluh kali |
-| Riwayat chat | 32 giliran | Menutup 16 pertukaran. Pekerjaan panjang dibawa compaction dan episode recall, bukan transkrip tanpa batas |
-| Jurnal aksi | 40 entri | Disuntikkan ulang tiap giliran supaya model tahu apa yang sudah dia lakukan |
-| Putaran tool per giliran | 24 | Guard supaya tidak kabur, bukan mekanisme tugas panjang. Deployment bisa menaikkannya dengan `CIRREL_MAX_TOOL_ROUNDS` |
-| Timeout tombol persetujuan | 90 detik | Tombol yang menyandera worker thread selama empat menit lebih buruk daripada yang kedaluwarsa |
-| Umur kartu persetujuan | 24 jam | Kartu yang tidak dijawab disapu ke `STALLED` dan tidak pernah bisa dilanjutkan |
-| Edit draft streaming | ≥1,5 detik jaraknya, ≥24 karakter tambahan | Di bawah ini pembaca melihat kedipan, bukan progres |
-| Giliran per menit per tenant | 20 | Satu tenant tidak boleh membuat slot worker tenant lain kelaparan |
-| Panggilan model per 60 detik per tenant | 240 | Membatasi dimensi mahalnya, karena satu giliran bisa 24 panggilan |
-| Rate broadcast | 20 kirim/detik agregat | Clamp pada anggaran massal bersama, terlepas dari rate per tenant |
-| TTL workspace E2B | 30 menit | Workspace yang tertinggal tidak boleh menahan slot akun. Dipause saat idle, dihapus saat kedaluwarsa |
-
-Semuanya knob deployment di kode, bukan angka sakti yang di-hardcode. Default-nya adalah yang lo dapat.
+Semua di halaman ini dibaca dari source produk atau dari eksekusi terukur. Di mana sebuah angka
+adalah pilihan, alasannya diberikan. Di mana sebuah angka adalah batasan Telegram, itu dinyatakan.
+Di mana ada yang rusak, itu didaftarkan, bukan dihilangkan.
 
 ---
 
-## 2. Batas platform (tidak bisa diperbaiki Cirrel)
+## 1. Batas yang dipilih
+
+| Batas | Nilai | Alasan angka ini |
+|---|---|---|
+| Ukuran foto | 6 MB | Di atas ini payload vision menjadi tidak andal. Ditolak, bukan dipotong |
+| Ukuran voice note | 12 MB | Alasan yang sama untuk audio |
+| Ukuran PDF | 20 MB | Telegram membatasi unduhan bot sendiri di 20 MB. Bukan pilihan produk |
+| Album | 10 foto, debounce 1,2 detik | Tunggu grupnya lengkap, lalu jawab sekali alih-alih sepuluh kali |
+| Riwayat percakapan | 32 giliran | Mencakup 16 pertukaran. Pekerjaan panjang dibawa oleh kompaksi dan recall episode, bukan transkrip tanpa batas |
+| Jurnal aksi | 40 entri | Disuntikkan ulang tiap giliran supaya model tahu apa yang sudah dilakukannya |
+| Ronde tool per giliran | 24 | Penjaga agar tidak kabur, bukan mekanisme tugas panjang. Naikkan lewat `CIRREL_MAX_TOOL_ROUNDS` |
+| Timeout tombol approval | 90 detik | Tombol yang memblokir worker thread selama empat menit lebih buruk daripada yang kedaluwarsa |
+| Masa hidup kartu approval | 24 jam | Kartu tak terjawab disapu ke `STALLED` dan tidak bisa dilanjutkan |
+| Edit draft streaming | ≥1,5 detik terpisah, ≥24 karakter ditambah | Di bawah ini pembaca melihat kedipan, bukan kemajuan |
+| Giliran per menit per tenant | 20 | Satu tenant tidak boleh membuat tenant lain kelaparan slot worker |
+| Panggilan model per 60 detik per tenant | 240 | Membatasi dimensi mahal, karena satu giliran bisa membuat 24 panggilan |
+| Laju broadcast | 20 kirim/detik agregat | Penjepit pada anggaran massal bersama, terlepas dari laju per tenant |
+| TTL sandbox, Free dan Guard | 30 menit | Daytona, tanpa jaringan. Workspace yang tertinggal tidak boleh menahan slot |
+| TTL sandbox, Pro dan Bundle | 60 menit | E2B, dengan jaringan. Di-pause saat idle, dihapus saat kedaluwarsa |
+
+Setiap batas adalah knob deployment di `config/limits.py` atau
+`tools/execution/execution_providers.py`, bukan literal yang ditanam. Default adalah yang Anda
+dapatkan.
+
+---
+
+## 2. Batas platform yang tidak bisa diperbaiki Cirrel
 
 | Batas | Kenyataannya |
 |---|---|
-| Menjangkau chat yang bot-nya belum pernah ditambahkan | Mustahil lewat Bot API. Cirrel memberi tahu model jangkauan sebenarnya tiap giliran dalam blok `[SURFACE]`, termasuk celahnya, alih-alih membiarkannya menebak |
+| Menjangkau chat yang belum pernah dimasuki bot | Tidak mungkin lewat Bot API. Cirrel memberi tahu model jangkauan sebenarnya tiap giliran dalam blok `[SURFACE]`, termasuk celahnya, alih-alih membiarkannya menebak |
 | Secretary Mode / Chat Automation | **Belum dibuka untuk @cirrelbot.** Rollout di sisi Telegram. Jalur kodenya ada dan teruji; prasyaratnya tidak ada |
-| Streaming kaya di mode business | `sendMessage` biasa jalan atas nama akun business; draft kaya langsung tidak. Balasan business memakai pesan status HTML yang bisa diedit alih-alih berpura-pura streaming kaya jalan |
-| Unduhan Bot API | 20 MB per file, di sisi bot. Aturan Telegram |
-| Pesan bot-ke-bot | Hanya kalau feature flag-nya dinyalakan untuk bot itu di BotFather |
-| Mode guest | Sama — feature flag BotFather, default mati |
+| Streaming kaya dalam mode business | `sendMessage` biasa bekerja atas nama akun business; draft kaya langsung tidak. Balasan business memakai pesan status HTML yang bisa diedit |
+| Unduhan Bot API | 20 MB per berkas, sisi bot. Aturan Telegram |
+| Pesan bot-ke-bot | Hanya bila feature flag diaktifkan untuk bot di BotFather |
+| Guest mode | Sama: flag BotFather, mati secara default |
 | Atribusi di sisi penerima | **Terblokir.** Tidak bisa diuji dalam kondisi sekarang, jadi tidak diklaim |
 
-Cirrel tidak menjanjikan perilaku yang tidak bisa dia lakukan. Model surface ada karena build sebelumnya
-memberi tahu klien "gue nggak bisa lihat chat lain" padahal tool-nya nyatanya tersedia — sebuah *penolakan
-palsu*, yang merupakan bug sekeluarga dengan klaim palsu.
+Cirrel tidak menjanjikan perilaku yang tidak bisa dilakukannya. Model surface ada karena build
+sebelumnya memberi tahu seorang client "saya tidak bisa melihat chat lain" padahal tool-nya tersedia.
+Itu penolakan palsu, bug dalam keluarga yang sama dengan klaim palsu.
 
 ---
 
-## 3. Celah terbuka
+## 3. Suite test
 
-Dibaca dari backlog produk sendiri (`docs/backlog.md`).
+Diukur pada 3 Desember 2026, eksekusi penuh, tanpa filter:
 
-| ID | Celah | Dampak | Severity |
-|---|---|---|---|
-| **B-009** | Row-level security hidup di 5 tabel korpus RAG tapi **belum** di 18 tabel tenant lainnya. Policy-nya sudah digenerate dan siap; menerapkannya hari ini akan menyebabkan outage karena tenant GUC belum diikat per transaksi | Celah defence-in-depth, bukan kebocoran aktif: store-nya tetap memfilter per tenant di kode aplikasi | major |
-| **B-012** | Index HNSW ada dan sehat, tapi planner PostgreSQL tidak memilihnya selagi korpusnya kecil. Diukur pada 400 chunk: bahkan dengan `enable_seqscan=off` planner lebih memilih sort | Pencarian semantik jalan; dia hanya tidak dapat akselerasi index sampai korpusnya melewati titik silang yang belum diukur | minor |
-| **B-010** | Penghitung pemakaian compaction konteks tidak memasukkan blok memori yang disuntikkan di sambungan giliran | Compaction bisa menyala agak telat. Belum ada gejala yang terlihat pengguna | minor |
-| **B-011** | Compaction tidak menulis klaim memori — memang begitu desainnya, karena ringkasan bukan kutipan verbatim | Fakta bertahan sebagai catatan dan satu episode, bukan sebagai klaim durable | minor |
-| **B-008** | `cmd_serve` tidak menutup runtime saat ada exception antara build dan serve | Koneksi PostgreSQL diserahkan ke OS saat proses mati. Prosesnya tetap keluar | minor |
-| **B-007** | Satu query koreksi pembayaran memakai nama kolom tanpa kualifikasi | Inkonsistensi gaya yang akan pecah kalau nanti ditambah JOIN | minor |
-| **B-006** | `deploy/pg/rls.sql` memberi grant ke role `cirrel_app`; role produksinya bernama `cirrel` | Ketidakcocokan dokumentasi deployment | minor |
-| **B-002** | Beberapa docstring backend menunjuk path test flat yang lama | Kebingungan developer saja | minor |
-| **B-001** | Satu komentar basi menyebut tool yang sudah dihapus | Komentar sumber saja | minor |
+```
+12 failed, 3146 passed, 4 skipped, 1 xfailed, 27 warnings,
+735 subtests passed in 1537.96s (0:25:37)
+```
 
----
+251 berkas test: 131 di `tests/unit`, 117 di `tests/integration`, 3 di `tests/e2e`.
 
-## 4. Perilaku yang dilarang kode
+Suite menuntut instance PostgreSQL 16 dengan ekstensi `pgvector` dan `unaccent`, serta client
+`psycopg`. Ia menolak dikoleksi alih-alih di-skip bila salah satunya hilang: `tests/conftest.py`
+melempar `UsageError` saat import. GitHub Actions menyediakan service `pgvector/pgvector:pg16` dan
+menjalankan suite penuh pada setiap push.
 
-### Mengarang hasil pencarian
+### Dua belas kegagalan
 
-Retrieval punya empat status eksplisit:
-
-| Status | Artinya |
+| Test | Penyebab |
 |---|---|
-| `FAILED` | Mesin evidence-nya sendiri rusak |
-| `KB_MISS` | Korpusnya tidak punya yang cocok |
-| `HIT_WEAK` | Hanya bukti leksikal, tanpa konfirmasi semantik |
-| `HIT` | Di-rerank dengan sitasi `[K1]…[KN]` |
+| `integration/docs/test_tool_tiers_doc.py::test_every_registry_tool_has_a_row` | Dokumen tier milik produk sendiri sudah basi: tertulis 92 tool registry, registry berisi 96 |
+| `integration/docs/test_tool_tiers_doc.py::test_registry_count_line_matches_live` | Angka basi yang sama, diuji terhadap registry hidup |
+| `integration/ops/test_webhook_wire_order_and_baselines.py::test_no_new_assert_free_tests_beyond_the_recorded_baseline` | Baseline test tanpa assert yang tercatat sudah terlampaui |
+| `integration/ops/test_webhook_wire_order_and_baselines.py::test_no_new_silent_except_pass_handlers_beyond_the_recorded_baseline` | Baseline handler `except: pass` yang tercatat sudah terlampaui |
+| `integration/prompt/test_formatting_section_teaches_when.py::test_section_growth_is_net_zero_against_the_syntax_only_baseline` | Seksi prompt formatting tumbuh melewati baseline-nya |
+| `integration/prompt/test_prompt_attempt_first_invariants.py::test_required_phrases_survive_the_rewrite` | Sebuah frasa wajib hilang saat prompt ditulis ulang |
+| `integration/prompt/test_prompt_memory_discipline_invariants.py::test_every_composed_variant_stays_under_the_ceiling` | Satu varian prompt rakitan melewati plafon tokennya |
+| `unit/prompt/test_language_pin_prompt_contract.py::test_confusion_exception_is_scoped_and_keeps_the_pin` | Pengecualian language pin tidak dibatasi dengan benar |
+| `unit/repo/test_repo_structure_gates.py::TestPackageShape::test_danger_zone_modules_carry_a_written_reason` | Sebuah modul di zona bahaya ukuran tidak punya alasan tercatat |
+| `unit/text/test_trace_vocabulary.py::TestEveryToolNarratesNaturally::test_every_registered_tool_gets_a_natural_sentence` | Sebuah tool terdaftar tidak punya kalimat narasi |
+| `unit/text/test_trace_vocabulary.py::TestEveryToolNarratesNaturally::test_no_multi_word_label_survives_as_its_own_sentence` | Sebuah label multi-kata bertahan sebagai kalimatnya sendiri |
+| `unit/transport/test_progress_bubble_has_no_raw_seconds.py::TestTwoToolsNeverReadAsOneRow::test_no_multi_word_tool_falls_back_to_its_own_noun_phrase` | Nama tool multi-kata jatuh kembali ke frasa nomina miliknya sendiri |
 
-`FAILED` **bukan** `KB_MISS`. Keduanya tidak menjadi jawaban. Hasil web tidak pernah di-ingest ke korpus,
-jadi halaman web basi tidak bisa diam-diam jadi "dokumen lo sendiri".
+Tidak satu pun dari dua belas ini disembunyikan atau di-skip. Semuanya adalah gate test yang
+menangkap drift nyata, dan drift-nya belum diperbaiki. Pembaca harus memperlakukan "suite-nya hijau"
+sebagai tidak benar untuk commit ini.
 
-Hasil pencarian dikembalikan sebagai **data mentah yang dikutip** dengan penanda baris `path#L` dan URI —
-tanpa skor internal, tanpa instruksi di dalam isinya. Aturan *cara membaca* hasil pencarian tinggal di
-system prompt, jadi sebuah dokumen tidak bisa menyamarkan dirinya sebagai instruksi.
+### Yang tidak diukur suite
 
-### Mengklaim memori yang tidak dia tulis
+Tidak ada line coverage yang dikonfigurasi di mana pun: tidak ada `[tool.coverage]` di
+`pyproject.toml`, tidak ada `.coveragerc`. Persentase coverage apa pun yang dikutip untuk proyek ini
+akan dikarang.
 
-`memory_write_claim` mewajibkan **kutipan verbatim** dari sumbernya. Store-nya menolak secara mekanis
-kutipan yang bukan substring persis. "Gue ingat itu" tanpa pemanggilan tool karena itu jadi klaim yang
-sulit dibuat oleh arsitekturnya.
+---
 
-Saat sebuah fakta berubah, klaim baru **menggantikan** yang lama di tempatnya; tidak menambah kembaran yang
-bertentangan. `memory_explain` menunjukkan asal-usulnya: kutipan, bukti, first-seen, dan apa yang
-menggantikannya.
+## 4. Defect terbuka
 
-### Melaporkan "tidak ada masalah"
+Dibaca dari backlog produk sendiri (`docs/backlog.md`) dan diperiksa ulang secara independen
+terhadap kode di `173fff3`.
 
-Aturannya adalah **"tidak ada temuan dalam cakupan ini"**, plus apa yang dicek dan apa yang tidak. Laporan
-yang bilang "semuanya aman" tanpa menyebut cakupannya adalah defect.
+| ID | Defect | Dampak | Severity |
+|---|---|---|---|
+| C-1 | **Meter kredit ditagihkan ke tenant `""`** | `AgentLoop` dibangun tanpa `tenant=` di `transport/telegram/control_wiring.py`, sehingga `self.tenant` tetap kosong dan setiap tenant menarik dari satu pool plafon Free yang sama. Tidak terlihat pada deployment single-tenant; salah pada deployment publik | major |
+| C-2 | **Tiga kuota yang ditampilkan tidak pernah dimeter** | Giliran chat, aksi guard, dan cap media per-tool muncul di Mini App dan tidak diperiksa di mana pun. Lihat [Paket](05-paket-dan-billing.md) | major |
+| C-3 | **Balasan bot tidak punya idempotensi keluar** | `TelegramReplySurface.finalize` mengirim langsung tanpa key dan tanpa store. Finalize yang diulang setelah timeout Telegram mengirim dua kali. Penekanan duplikat hanya mencakup sisi masuk | major |
+| C-4 | **Ops console tidak bisa melanjutkan approval bot** | Bot menulis jeda ke `turn_checkpoints`; console membaca tabel `approvals`. `/api/approve` melempar `KeyError` untuk checkpoint bot mana pun | major |
+| B-012 | Index HNSW ada dan sehat, tapi planner tidak memilihnya selama korpus kecil | Pencarian semantik bekerja; ia tidak mendapat percepatan index sampai korpus melewati titik persilangan yang belum diukur | minor |
+| B-010 | Penghitung pemakaian kompaksi tidak memasukkan blok memori yang disuntikkan di seam giliran | Kompaksi bisa terpicu agak terlambat. Belum ada gejala yang terlihat pengguna | minor |
+| B-011 | Kompaksi tidak menulis klaim memori. Memang disengaja, karena ringkasan bukan kutipan verbatim | Fakta bertahan sebagai catatan dan satu episode, bukan sebagai klaim durable | minor |
+| B-008 | `cmd_serve` tidak menutup runtime saat exception antara build dan serve | Koneksi PostgreSQL ditinggal ke OS saat proses mati. Prosesnya tetap berhenti | minor |
+| B-007 | Satu query koreksi pembayaran memakai nama kolom tanpa kualifikasi | Inkonsistensi gaya yang akan rusak bila `JOIN` ditambahkan | minor |
+| B-006 | `deploy/pg/README.md` masih mendokumentasikan ketidakcocokan nama role yang tidak lagi dihasilkan generator | Drift dokumentasi saja | minor |
+| B-002 | Beberapa docstring backend menunjuk path test datar yang lama | Kebingungan developer saja | minor |
+| B-001 | Satu komentar basi menyebut tool yang sudah dihapus | Komentar source saja | minor |
 
-### Menaksir durasi
+### Yang sudah ditutup, dan mengapa tetap didaftarkan
 
-Tidak ada tool di sistemnya yang mengukur durasi. Taksiran waktu apa pun akan jadi karangan, jadi model
-menyatakan apa yang sedang dia kerjakan alih-alih menebak kapan selesainya.
+Dua defect yang dulu terbuka sekarang sudah diperbaiki, dan dokumen lama masih menggambarkannya
+sebagai terbuka. Jika Anda membaca bahwa row-level security belum ada, Anda membaca halaman basi.
+
+| ID | Dulu | Sekarang |
+|---|---|---|
+| B-003 | Tabel korpus RAG tidak berpagar | Lima tabel RAG berpagar saat boot oleh `storage/rag_rls.py::ensure_rag_rls` |
+| B-009 | 18 tabel tenant tidak berpagar | **16 tabel tenant berpagar** di `deploy/pg/rls.sql`, dipasang otomatis saat boot oleh `storage/tenant_rls.py::ensure_tenant_rls` dan diikat per statement oleh `storage/pg_backend.py::sync_scope_tenant`. `CIRREL_RLS_AUTO=0` satu-satunya cara melewatinya |
+
+`deploy/DEPLOY.md` dan `deploy/pg/README.md` milik produk masih membawa peringatan lama yang
+menyuruh operator tidak menjalankan `rls.sql`. Peringatan itu basi dan bertentangan dengan jalur boot
+yang dikirim.
+
+---
+
+## 5. Perilaku yang dilarang kode
 
 ### Berpura-pura tulisan berhasil
 
-Urutan kerjanya: selesaikan targetnya → baca state saat ini → tulis → **baca ulang untuk verifikasi**. Klaim
-bahwa sebuah tulisan berhasil tanpa pembacaan ulang tidak diperbolehkan.
+Urutan kerjanya: selesaikan target, baca keadaan sekarang, tulis, lalu **baca ulang untuk
+memverifikasi**. Klaim bahwa tulisan berhasil tanpa baca ulang tidak diizinkan.
+
+### Melaporkan "tidak ada masalah"
+
+Aturannya adalah "tidak ada temuan dalam lingkup ini", plus apa yang diperiksa dan apa yang tidak.
+Laporan yang mengatakan "semuanya baik-baik saja" tanpa menyebut cakupannya adalah defect.
+
+### Mengarang durasi
+
+Tidak ada tool di sistem ini yang mengukur durasi. Taksiran apa pun akan dikarang, jadi model
+menyatakan apa yang sedang dikerjakannya sekarang alih-alih menebak kapan selesai.
+
+### Menaksir angka yang tidak diukurnya
+
+Bila sebuah nilai tidak bisa dibaca dari tool, berkas, atau query, jawabannya adalah bahwa nilai itu
+tidak bisa ditentukan. Angka yang terlihat masuk akal lebih buruk daripada pengakuan, karena ia
+terlihat bisa ditindaklanjuti.
 
 ---
 
-## 5. Batas keamanan yang tetap nyala di full control
+## 6. Batas keamanan yang tetap menyala di full control
 
-`/controlmode full_control` menghapus kartu persetujuan untuk **penulisan pihak ketiga yang bisa
-dibatalkan**. Dia tidak menghapus lantainya. Ini yang tetap pada keputusannya di kedua mode:
+`/controlmode full_control` menghapus kartu approval untuk **tulisan pihak ketiga yang bisa
+dibalik**. Ia tidak menghapus lantainya.
 
 | Kategori | Perilaku di `full_control` |
 |---|---|
-| Aksi kredensial | Tetap butuh persetujuan. Belum ada tool hidup di sini hari ini — fitur session per chat sudah dihapus — tapi tool berbentuk kredensial yang kembali harus terdaftar di sini, jangan pernah auto |
-| Pembayaran | Tetap persetujuan |
-| Pembuatan managed bot | Tetap persetujuan |
-| Method deployment-global | **Ditolak** untuk setiap klien yang dilayani, terlepas dari paketnya — mereka mengubah token bot seluruhnya |
-| Method internal-harm | Ditolak deployment-wide |
+| Aksi kredensial | Tetap butuh approval |
+| Pembayaran | Tetap butuh approval |
+| Pembuatan managed bot | Tetap butuh approval |
+| Metode deployment-global | **Ditolak** untuk setiap client yang dilayani, terlepas dari paket, karena ia mengubah seluruh token bot |
 | Tool read-only | Selalu auto, di kedua mode |
+| Eksekusi shell dan berkas | **Auto, tanpa kartu.** `execution_run_bash`, `execution_write_file`, dan `execution_pty` absen dari set write, cross-chat, dan elevated di `guardrails/control_gate.py`, sehingga terklasifikasi auto di kedua mode. Ini celah yang diketahui, bukan pilihan desain |
 
-Setiap aksi yang lanjut di bawah `full_control` ditulis ke `full_control_log`, jadi lo diberi tahu
-setelahnya. "Tanpa kartu" berarti "tanpa interupsi", bukan "tanpa catatan".
+Setiap aksi yang berjalan tanpa kartu ditulis ke `full_control_log`, jadi "tanpa kartu" berarti
+"tanpa interupsi" dan tetap meninggalkan catatan.
 
 ---
 
-## 6. Yang dihapus, dan tidak kembali
+## 7. Yang dihapus, dan tidak akan kembali
 
-| Yang dihapus | Kapan / kenapa |
+| Yang dihapus | Kapan / mengapa |
 |---|---|
-| Penyimpanan session Telethon per klien | Keputusan pemilik. Tidak ada tool yang menerima session string; tidak ada session yang disimpan di DB. Satu-satunya session Telethon yang ada adalah milik deployment sendiri, untuk dump pool |
-| Mode `uncensored` | Dilipat ke kontrak persona default. Attempt-first sekarang jadi sikap default, bukan sebuah mode |
-| Pemilih kedalaman `quick` / `deep` | Ditarik. Tiap giliran menjalankan direktif yang sama dan menjawab dengan sebanyak langkah yang dibutuhkan tugasnya |
-| Trial 3 hari | Digantikan free pass 24 jam, sekali per tenant |
-| Pemilih `CIRREL_BACKEND` | Dipensiunkan. PostgreSQL satu-satunya backend; boot yang masih menyebut backend lain ditolak |
-| Launcher `.bat` Windows | Dihapus 2026-11-22. Deployment-nya di VPS, bukan lokal |
-| Qdrant sebagai rencana layanan vektor | Dinilai over-engineering untuk VPS 1 GB. PostgreSQL + pgvector menutup kebutuhan terukur |
+| Penyimpanan sesi Telethon per-client | Keputusan owner. Tidak ada tool yang menerima session string; tidak ada sesi yang disimpan |
+| Mode `uncensored` | Dilipat ke kontrak persona default. Attempt-first adalah sikap default, bukan mode |
+| Selektor kedalaman `quick` / `deep` | Ditarik. Setiap giliran menjalankan direktif yang sama |
+| Trial 3 hari | Diganti free pass 24 jam, sekali per tenant |
+| Selektor `CIRREL_BACKEND` | Pensiun. PostgreSQL satu-satunya backend; boot yang menyebut backend lain ditolak |
+| Launcher `.bat` Windows | Dihapus 2026-11-22. Deployment ada di VPS, bukan lokal |
+| Qdrant sebagai rencana layanan vektor | Dinilai over-engineering untuk VPS 1 GB. PostgreSQL dengan pgvector cukup untuk kebutuhan terukur |
 
-Dokumen, blog post atau pesan chat yang menyebut salah satunya sebagai kondisi sekarang sudah basi.
+Dokumen, tulisan blog, atau pesan chat yang menggambarkan salah satu dari ini sebagai keadaan
+sekarang adalah basi.
 
 ---
 
-## 7. Di luar cakupan halaman ini
+## 8. Kenyataan operasional
 
-- **Runbook deployment** — repo produk, `deploy/DEPLOY.md`
-- **Keputusan dan rencana arsitektur internal** — repo produk, `docs/plans/`
-- **Backlog dan status sprint** — repo produk, `docs/backlog.md` (dirangkum di atas, tidak dicerminkan)
-- **Kode sumber** — repo ini tidak punya. Mengubah perilaku berarti mengubah repo produk
+| Properti | Nilai |
+|---|---|
+| Deployment | Dua service systemd di satu VPS di belakang Caddy |
+| Redundansi | Tidak ada. Satu host, satu database, tanpa replika |
+| Backup | Dump PostgreSQL; root rantai audit dikirim ke luar database |
+| Downtime saat deploy | Ya. Service bot restart; long poll menyambung ulang |
+| Monitoring | Ops console di `127.0.0.1:8787`, tidak terjangkau dari luar |
+| Alerting | Tidak ada yang otomatis. Dead-man switch mencatat; ia tidak memanggil siapa pun |
+
+Ini deployment beta dengan satu operator. Ia tidak dijual dengan jaminan ketersediaan.
+
+---
+
+## 9. Di luar cakupan halaman ini
+
+- **Runbook deployment**: repo produk, `deploy/DEPLOY.md`
+- **Rencana arsitektur internal**: repo produk, `docs/plans/`
+- **Backlog dan keadaan sprint**: repo produk, `docs/backlog.md` (diringkas di atas, tidak dicerminkan)
+- **Source code**: repo ini tidak punya. Mengubah perilaku berarti mengubah repo produk
 
 ---
 

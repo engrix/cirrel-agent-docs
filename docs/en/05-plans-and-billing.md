@@ -1,191 +1,155 @@
 # Plans and Billing
 
-## Four plans
-
-| Plan | Price | Weekly Stars SKU |
-|---|---|---|
-| **Free** | 0 | — |
-| **Guard** | 100 ★ / week | `guard_w` |
-| **Pro** | 250 ★ / week | `pro_w` |
-| **Bundle** | 300 ★ / week | `bundle_w` |
-
-Prices are **weekly** and paid in **Telegram Stars**. Monthly plans are phase 2: there is no monthly
-SKU in the code, so nobody can buy one.
-
-"Pro is 5× Free" refers to the credit pool (250 vs 50), not to five times everything.
-
-A package you are already on is **not buyable**: a second payment would restart the week instead of
-extending it. The button is disabled rather than accepting money it cannot honour.
+Four plans. Payment is in Telegram Stars, weekly. There is no monthly billing and no SKU for it.
 
 ---
 
-## Credits
+## 1. The plans
 
-**1 credit = 1 model call.** Not one message. Every tool-loop iteration is a call, so a single turn
-that uses five tools costs about six credits.
-
-The quota counts model calls because model calls are the expensive part.
-
-| Plan | Credits per day (UTC) |
-|---|---|
-| Free | 50 |
-| Guard | 150 |
-| Pro | 250 |
-| Bundle | 300 |
-
-Source: `CREDIT_DAILY` in `config/limits.py`.
-
-- The day resets at **midnight UTC**, not at your local midnight. One global boundary instead of
-  per-tenant rolling windows.
-- Top-ups: 25 / 50 / 100 / 250 / 500 Stars, where **1 Star = 1 credit**, minimum 25 per transaction.
-  Credits never expire.
-- Unknown or missing plan data reads as **0**, not as unlimited — fail closed.
-
----
-
-## Feature quotas (separate from credits)
-
-Credits meter model calls. Feature quotas meter **actions**, per feature, per day. Both apply.
-
-| Feature | Free | Guard | Pro | Bundle |
+| | Free | Guard | Pro | Bundle |
 |---|---|---|---|---|
-| Chat turns | 15 | 100 | 300 | 300 |
-| Guard actions (moderation) | — | 300 | 300 | 500 |
-| Broadcast sends | — | 100 | 300 | 500 |
-| Automation rules (active) | — | 2 | 5 | 10 |
-| Dump jobs | — | 5 | 10 | 20 |
-| Automation executions | — | 2 | 5 | 10 |
+| Price | 0★ | 100★ / week | 250★ / week | 300★ / week |
+| Credits per day | 50 | 150 | 250 | 300 |
+| Context window | 200k tokens | 750k | 750k | 750k |
+| Sandbox | Daytona, no network, 30 min | Daytona, no network, 30 min | E2B, network, 60 min | E2B, network, 60 min |
+| Guard actions per day | 0 | 300 | 300 | 500 |
+| Broadcast per day | 0 | 100 | 300 | 500 |
+| Automation rules (stock) | 0 | 2 | 5 | 10 |
+| Dump jobs per day | 0 | 5 | 10 | 20 |
 
-Source: `QUOTA_DAILY` in `billing/entitlements.py`. A dash means the feature is not in that plan at all,
-not "zero allowed today".
+Source: `billing/entitlements.py` (`PLANS`, `QUOTA_DAILY`), `billing/subscription.py`
+(`SUBSCRIPTION_SKUS`, `SUBSCRIPTION_DAYS = 7`), `config/tier_config.py` (`DEFAULT_WINDOW_TOKENS`),
+`config/limits.py` (`CREDIT_DAILY`), `tools/execution/execution_providers.py`
+(`DEFAULT_FREE_TTL_SECONDS = 1800`, `DEFAULT_PRO_TTL_SECONDS = 3600`).
 
-Note the units:
-
-- **Automation rules** is a *stock* of active rules, not a per-day count. The card in the Mini App says
-  "rules", never "per day".
-- **Automation executions** is the separate per-day counter for the message hook firing those rules.
+A plan is a rank: `free < guard < pro < bundle`. A tool declares the minimum plan it needs, and the
+registry refuses the call when the caller's rank is lower. Eleven tools require
+`guard`. None require `pro` or `bundle` — those tiers buy quota and sandbox capability; the tool set is the same.
 
 ---
 
-## Metered media tools
+## 2. Credits
 
-Two tools have their own daily caps **on top of** the credit pool:
+**One credit is one model call.** Not one message: a single turn can make up to 24 tool rounds and
+several model calls, and each one is metered.
 
-| Tool | Free | Guard | Pro | Bundle |
+| | Free | Guard | Pro | Bundle |
 |---|---|---|---|---|
-| `media_generate_image` | 2 | 5 | 25 | 25 |
-| `media_speak_aloud` | 10 | 20 | 100 | 100 |
+| Credits per day | 50 | 150 | 250 | 300 |
 
-Source: `PER_TOOL_DAILY` in `config/limits.py`. A plan not listed for a tool reads **0**.
+Credits are spent by the model-call gate, `billing/credit_quota.py::chat_turn_admission`, called
+from `agent/loop.py` before every model call. The check and the increment are one atomic
+conditional `UPDATE`, so two workers cannot both see the last credit.
 
-Image and TTS generation cost provider money per call, far more than a chat completion. An unmetered
-image tool on a 50-credit plan loses money faster than the plan earns it.
+Media is metered separately, in credits:
+
+| Action | Credits |
+|---|---|
+| One generated image | 1 credit per call, subject to a per-day cap |
+| One voice note | 1 credit per call, subject to a per-day cap |
+
+The per-day caps are **declared but not enforced** — see section 6.
+
+### Buying credits
+
+| Pack | Stars |
+|---|---|
+| 25 credits | 25★ |
+| 50 credits | 50★ |
+| 100 credits | 100★ |
+| 250 credits | 250★ |
+| 500 credits | 500★ |
+
+One Star is one credit, and credits do not expire while the account exists.
 
 ---
 
-## Context window per plan
+## 3. What happens when a limit is reached
 
-| Plan | Context window | Auto-compaction |
+Every limit is a hard refusal. Nothing degrades silently, nothing truncates.
+
+| Limit | What the user sees | Where |
 |---|---|---|
-| Free | 200,000 tokens | on |
-| Guard | 750,000 tokens | on |
-| Pro | 750,000 tokens | on |
-| Bundle | 750,000 tokens | on |
+| Daily credits | The turn stops with a message naming the reset | `agent/loop.py`, `raise RuntimeError(denial)` |
+| Plan-gated tool | "This action requires the {plan} plan. Upgrade in Plan." | `tools/_registry.py::plan_denial` |
+| Broadcast quota | The send is not recorded and is retried on the next tick | `broadcast/runner.py` |
+| Automation quota | A `skipped` row with the reason | `automation/automation_hook.py` |
+| Dump jobs | Refused before the job is created | `tools/dump/dump_tools.py` |
+| Mini App | HTTP 403 with `plan_required` or `quota_exceeded` | `ops/webapp_features_helpers.py` |
 
-Source: `DEFAULT_WINDOW_TOKENS` in `config/tier_config.py`. Compaction fires at 0.7 of the window, or
-when the bounded turn window reaches 0.5 of the history cap, whichever comes first.
-
-These are **DB-overridable per tier** through the `settings` table, so an operator can change a window
-without a deploy. The constants above are the fail-closed fallback when the store is unreachable.
-
-A 1M-token ceiling exists process-wide; a tier value above it is rejected and the default is used.
+Usage that exceeds a quota is still recorded (`billing/entitlements.py::usage_incr`), so the
+operator can see how far over a tenant went rather than losing the evidence.
 
 ---
 
-## The 24-hour free pass
+## 4. The 24-hour free pass
 
-This replaced the old 3-day trial, which was retired.
+A new account gets the **Pro plan for 24 hours**, once, with no payment method.
 
-- **What:** 24 hours of Pro-equivalent access.
-- **Who:** once per tenant, and only if all four conditions hold:
-
-| # | Condition |
+| Property | Value |
 |---|---|
-| a | Never claimed before |
-| b | Never paid for a subscription — even one that has since expired |
-| c | Effective plan is currently `free` |
-| d | Never consumed the legacy 3-day trial |
+| Plan granted | `pro` (`subscription.py::FREE_PASS_PLAN`) |
+| Duration | 24 hours (`FREE_PASS_HOURS`) |
+| Times per tenant | Once |
+| Requires payment | No |
 
-- **Result codes:** `ok` / `already_claimed` / `already_paid` / `trial_used` / `not_eligible`.
-- **Not extendable.** Claim it, use 24 hours, done. A second claim is refused, not queued.
-- Claimed from the Plan page in the Mini App, through `/api/webapp/free-pass/claim`.
+It unlocks 250 credits, the 750k window, and the E2B sandbox with network access.
 
-The race is handled at the database level: two concurrent claims hit an `INSERT … ON CONFLICT DO
-NOTHING` and the rowcount picks exactly one winner. The loser reads `already_claimed`.
-
----
-
-## How payment works
-
-1. The Mini App asks the server to mint an invoice for a **SKU**, not for an amount.
-2. The server locks the price: `cirrel:<tenant>:<sku>` is the payload, and the SKU table owns the Stars
-   amount.
-3. Telegram's own payment sheet resolves the payment.
-4. On `successful_payment`, the server re-validates: does the payload map to a SKU, and does the amount
-   paid **exactly** equal that SKU's price?
-   - Match → grant.
-   - Payload matches a SKU but the amount differs → **rejected** as `amount_mismatch`.
-   - Unmappable legacy payload → granted as credits equal to the nominal amount actually paid, because
-     the money already moved and refunding is worse than honouring it.
-
-The server never lets the *paid amount* decide what the product is, and it never keeps money for
-nothing.
-
-Grants go through an **idempotent outbox**, not a direct write in the payment handler. A replayed
-webhook with the same charge id returns `already_charged` and does not extend the subscription again.
+It is refused if the tenant has already claimed it, if any subscription payment exists in
+`credit_ledger`, if the effective plan is not `free`, or if a legacy trial date is still set. The
+claim is a single `INSERT … ON CONFLICT DO NOTHING` under the connection lock, so a double-tap
+cannot produce two passes.
 
 ---
 
-## Money rules
+## 5. Payment mechanics
 
-- **It does not adjust or refund money in chat.** `/paysupport` routes you to the owner's support
-  contact. The bot has no refund verb.
-- **It does not honour a forged invoice.** Payload and price are validated server-side.
-- **It does not grant a plan from a chat message.** Plan state lives in the entitlement tables, not in a
-  conversation.
-- **It does not pretend a payment succeeded.** The Stars screen shows failure states, and the Plan
-  screen disables purchase while the package list cannot be loaded.
-
----
-
-## Where to see your own numbers
-
-Inside the bot: `/stars` shows your payment total.
-
-In the Mini App:
-
-| Screen | Shows |
+| Question | Answer |
 |---|---|
-| Plan | Your package, what each package includes, buy / top-up / claim free pass |
-| Usage | `credits {used, limit, reset_at}` and per-tool usage |
-| Stars | Payment status and history |
+| Currency | Telegram Stars. No card, no bank transfer, no invoice |
+| Period | 7 days per subscription payment |
+| Renewal | Manual. The subscription does not auto-renew; when the week ends the tenant returns to `free` |
+| Refunds | Handled through `/paysupport` inside the bot |
+| Where the receipt lives | `stars_payments` and `credit_ledger` in PostgreSQL, both tenant-scoped |
 
-The Mini App and the bot read the **same** PostgreSQL rows, so a package bought in the Mini App shows
-up in the bot immediately. Before the storage consolidation they read different databases, which was a
-user-visible bug.
+Prices are quoted in Stars because that is the only currency the product accepts. There is no
+currency conversion in the product, and no local price list.
 
 ---
 
-## Fair-use limits
+## 6. What is displayed but not enforced
 
-Two limits exist for stability, not monetisation, and they apply regardless of plan:
+This section exists because the Mini App shows numbers the backend does not check. Stating it is
+more useful than letting a buyer discover it.
 
-- **20 turns per minute per tenant** (`TURN_RATE_LIMIT`). Prevents one tenant from starving the others'
-  worker slots.
-- **240 model calls per 60 seconds per tenant** (`MODEL_CALL_LIMIT`). Bounds the expensive dimension
-  rather than just the turn count, since one turn can make 24 model calls.
+| Displayed limit | Shown as | Reality |
+|---|---|---|
+| Chat turns per day | 15 / 100 / 300 / 300 | **Never metered.** The enforced limit is the credit budget (50 / 150 / 250 / 300 model calls). The chat counter has no writer anywhere in the backend |
+| Guard actions per day | 0 / 300 / 300 / 500 | **Never metered.** The value is defined and rendered; no code path increments or checks it |
+| Image generation cap | 2 / 5 / 25 / 25 per day | **Unreachable.** The cap is keyed `generate_image` and `tts`, but the real tools are route-only (`media_generate_image`, `media_speak_aloud`) and bypass the registry gate that would enforce it |
+| Automation rules | "per day" | Wrong unit. It counts concurrently enabled rules, and does not reset daily |
 
-Hitting either one produces a rate-limit reply, not a silent drop.
+Two consequences worth knowing:
+
+The credit meter is charged against tenant `""` rather than the caller's tenant, because
+`AgentLoop` is constructed without a `tenant` argument in
+`transport/telegram/control_wiring.py`. Every tenant therefore draws from one shared Free-ceiling
+pool. On a single-tenant deployment this is invisible; on a public one it is a real defect.
+
+Media generation still spends credits, so the budget is bounded. What is missing is the finer per-tool cap; the overall meter works.
+
+---
+
+## 7. What a plan does not buy
+
+| Not included | Note |
+|---|---|
+| Priority model access | Every plan uses the same model chain with the same timeouts |
+| Faster responses | No latency tiering exists |
+| More tools | Eleven tools need Guard. Nothing needs Pro or Bundle |
+| Support SLA | Support is one Telegram handle with no ticket queue |
+| Data export on demand | History export exists as a feature with no contractual guarantee |
+| Uptime guarantee | One VPS, no redundancy. This is stated in [Limits](06-limits.md) |
 
 ---
 

@@ -1,6 +1,6 @@
 # Architecture
 
-How Cirrel is built, and why a behaviour is the way it is.
+Cirrel runs one agent core behind a Telegram adapter, on one VPS, against one PostgreSQL database.
 
 ---
 
@@ -11,186 +11,173 @@ bot path      transport/telegram/bridge.py → agent/loop.py → agent/dispatch.
 non-bot path  runtime.py → pipeline/message.py → turn.py → actions.py → recovery.py
 ```
 
-Both share `contracts/`, `policy/`, `guardrails/`, `audit/`, `storage/` and `providers/`. The bot path
-serves Telegram; the non-bot path serves the demo, the CLI and the ops console.
+The bot path serves Telegram. The non-bot path serves the demo, the CLI and the ops console. They
+share `contracts/`, `policy/`, `guardrails/`, `audit/`, `storage/` and `providers/`, and they share
+no stage code with each other.
 
-The two are kept apart on purpose. `pipeline/` may not import `agent/`, and `agent/` may not import
-`transport/`. That is what makes the core testable without a Telegram connection, and what would make a
-Discord or web adapter a new folder instead of a rewrite.
+That separation is enforced rather than assumed: `pipeline/` may not import `agent/`, and `agent/`
+may not import `transport/`. The core is therefore testable without a Telegram connection, and a
+second platform would be a new folder rather than a rewrite.
 
----
-
-## 2. Dependency direction is enforced by a test
-
-```
-contracts, config, text, paths.py          ← leaves, import nothing upward
-        ↑
-policy, guardrails, audit, storage, credentials, logs
-        ↑
-providers, render
-        ↑
-tools
-        ↑
-agent   ──✗──>  transport     (the core must NOT import an adapter)
-        ↑
-transport
-```
-
-`tests/unit/repo/test_import_boundaries.py` rejects `agent → transport` and `tools → transport`. If a new
-platform needs a change inside `agent/`, the layering has leaked and that is treated as a defect, not as
-a refactor.
-
-A second gate, `test_repo_structure_gates.py`, enforces module size: ≤700 lines clean, 700–1000 a
-warning, 1000–1300 requires a recorded reason, >1300 rejected. That is why the codebase has many small
-modules rather than a few large ones — it is a rule, not a preference.
+**The two gates are not the same function.** The bot path calls
+`guardrails/control_gate.py::classify_tool_call`, which takes no LLM input at all: it classifies the
+tool name and arguments against machine facts. The CLI path calls `policy/delegation.py::decide`,
+which merges the model's risk suggestion with `worst()`. Older documentation that describes one
+shared gate is wrong.
 
 ---
 
-## 3. The nine-stage pipeline
+## 2. The bot path, counted
 
-Every message on the non-bot path walks these stages. The bot path runs the same ideas through
-`AgentLoop` plus the action gate, with the stages expressed as tool-call steps.
+Twelve stages, one per point where a message can be dropped, transformed or handed on.
 
-| # | Stage | Artifact | Who decides |
-|---|---|---|---|
-| 1 | Receive | `message` (deduped) | code |
-| 2 | Understand | `intent` | model |
-| 3 | **Pre-gate** | blocklist, rate limit, preset, self-send check | **code** |
-| 4 | Gather evidence | `evidence` | model + tools |
-| 5 | Plan | `plan` | model |
-| 6 | **Action gate** | `auto` / `approval` / `deny` | **code** |
-| 7 | Act | approval card, rehearsal, or outbox intent | code |
-| 8 | Verify | `receipt` (`message_id`, `verified`) | code |
-| 9 | Report | thread state, open commitments, audit `run_complete` | code |
+| # | Stage | Owner |
+|---|---|---|
+| 1 | Long-poll fetch | `transport/telegram/polling.py::poll_forever` → `bot_api.py::get_updates` |
+| 2 | Route, tenant scope, update-id dedupe | `updates.py::handle_update` → `inbound_guard.py::claim_update_id` |
+| 3 | Self-echo and cross-lane dedupe, allowlist, journal | `own_output.py::_admit` → `bridge.py::handle_message` |
+| 4 | Attachment ingest | `attachment_ingest.py::_absorb_attachment` |
+| 5 | Turn facts, admission, worker spawn | `bridge.py::begin_tool_turn` → `turn_admission.py::admit_turn` |
+| 6 | Surface and tenant resolve, per-chat serialisation | `generation_workers.py::process_generation` → `tenancy.py::resolve_turn` |
+| 7 | Per-turn quota and killswitch | `turn_admission.py::admit_turn` |
+| 8 | Message seeding | `loop.py::seed_messages` |
+| 9 | Per-model-call admission | `loop.py::_claim_model_call` → `credit_quota.py::chat_turn_admission` |
+| 10 | Model call, failover, delta gate | `providers/chain.py::complete_with_tools` |
+| 11 | Tool gate, then dispatch or pause | `guardrails/dispatcher.py::execute` → `classify_tool_call` → `agent/dispatch.py` |
+| 12 | Finalise, transcript, echo, ledger | `reply.py::TelegramReplySurface.finalize` → `own_output.py::_remember_outbound` |
 
-Stage 3 is a cheap pre-gate before any model call: it stops obvious noise without paying for a model
-turn. Stage 6 is the real gate, and it is the **only** place an `auto` / `approval` / `deny` decision is
-born. No second code path can also decide to send something.
-
-### Why the gate is code and not a prompt
-
-A prompt can be argued with. A prompt injection is, precisely, an attempt to argue with it.
-
-The gate classifies the **tool call itself** — a machine fact — using the same enums the rest of the
-system uses (`ControlMode`, `Decision`, `ActionClass`). The model's opinion can only make things
-stricter:
-
-```
-final = worst(rule_based_decision, llm_suggested_decision)
-```
-
-A model that has been convinced an action is safe cannot lower the gate's decision. It can only raise
-it. That property is testable as a truth table without invoking any model, which is why the policy
-engine has a truth-table test rather than an integration test.
+The CLI path declares nine stage names and makes six owning calls. Both are correct descriptions of
+different paths.
 
 ---
 
-## 4. The six surfaces
+## 3. The gate
 
-Before every turn, the agent is told **which surface it is on**. This exists because an earlier build
-told a client "I cannot see other chats" in Secretary Mode, where the tools were in fact available — a
-false refusal caused by the prompt not knowing its own context.
+The gate answers one question: does this tool call run now, or does it wait for a human?
 
-Owner: `transport/telegram/surface.py`. Enforced by `prompt/invariants.py::validate_surface_directive()`
-plus tests.
+```
+auto       read-only, or reversible and narrow
+approval   irreversible, or reaching another chat
+deny       elevated, and the caller is not privileged
+```
 
-| Surface | When | Reply is written as | Other history reachable |
-|---|---|---|---|
-| `owner_dm` | DM with `CIRREL_OWNER_ID` | bot | only if a user-account session exists |
-| `client_dm` | DM with anyone else | bot | only if a user-account session exists |
-| `secretary` | Chat Automation / business lane | **the connected account** | yes, when a session exists |
-| `group` | group or supergroup | bot | no |
-| `channel` | channel where the bot is admin | bot | no |
-| `inline` | inline query | bot, result pasted elsewhere | no |
+Three properties make it trustworthy.
 
-Resolution priority: `inline` > `secretary` > chat type > owner/client. Inline wins because the answer
-is *not* written into the asking chat. Secretary wins because the sender is the connected account, not
-the bot.
+**It classifies the call rather than the prose.** The input is a tool name and its arguments. A prompt
+injection can influence what the model wants to do; it cannot change which tool name arrives at the
+gate.
 
-The `[SURFACE]` block is placed **before** skills and language pin in the system prompt, so the language
-pin remains the last instruction (recency). Surface is a fact, not a rule that a later user message can
-overrule.
+**Unknown means pause.** A tool name the gate cannot classify is not treated as harmless:
 
-Three bugs traced back to not having this model: false refusals, nested bubbles (a Chat Automation
-message answered twice — once as the bot, once as the connected account), and cross-surface leakage
-(group material appearing where it should not).
+```python
+["unknown tool: not classifiable, pausing"]
+```
+
+**Where the model is consulted, it can only raise.** In the CLI path:
+
+```python
+merged = worst(rule_based_decision, llm_suggested_decision)
+```
+
+`worst()` returns the more restrictive of the two. There is no assignment anywhere that lowers the
+decision from the model's suggestion, which is why the policy engine can be tested as a truth table
+with no model involved.
 
 ---
 
-## 5. Storage: PostgreSQL, one backend
+## 4. The audit trail
 
-**PostgreSQL is the only backend.** There is no selector.
+The property: no action without a trace, and no trace that can be edited.
 
-- `store_conn.require_postgres_environment()` **refuses to boot** a deployment whose environment still
-  names another backend. It does not silently fall back.
-- Every store opens its own PostgreSQL schema through `store_conn.open_store()`.
-- The `*.sqlite3` filenames still present in the code are **historical schema keys**, not files on disk.
-  Renaming one would open a new, empty schema and orphan the old data, so they stay.
-
-| Domain | Tables |
+| Layer | Mechanism |
 |---|---|
-| Multi-tenant | `tenants`, `tenant_binds`, `entitlement_state`, `credit_ledger`, `credit_balance`, `usage_daily`, `guard_state`, `captcha_pending`, `moderation_log`, `tenant_prompt_overrides` |
-| Pipeline | `profiles`, `actions`, `approvals`, `runs`, `rate_events` |
-| Audit | append-only chain with `prev_hash` per row |
-| RAG corpus | `documents`, `document_chunks`, `ingest_jobs`, `rag_queries`, `document_chunks_fts` |
-| Small operational | `delivery_outbox`, `runtime_events`, `turn_checkpoints`, `webhook_queue`, `stars_payments`, `grant_outbox`, `webapp_replay` |
-| Feature | `dump_pool`, `dump_jobs`, `broadcast_rules`, `automation_rules`, `automation_runs`, `free_pass_claims`, `tenant_settings`, `full_control_log` |
+| Append-only table | A PostgreSQL trigger rejects `UPDATE` and `DELETE` and raises on both |
+| Hash chain | Each row stores `prev_hash`; the digest is `sha256(prev_hash + canonical(body))` |
+| Root outside the database | The chain root is written to a file, so rewriting the whole table is still detectable |
+| Atomic append | `BEGIN IMMEDIATE` is rewritten to `pg_advisory_xact_lock` per schema, so two processes cannot fork the chain |
 
-Secrets are **not** in the database. They live in `.env` / process environment on the VPS and are
-referenced by name.
+The fourth layer is the one that is easy to get wrong. Reading `prev_hash` and inserting the new row
+happen inside one transaction holding the advisory lock, so a concurrent writer waits rather than
+reading a stale head.
 
-### Row-level security: partially applied
+**The root-shipping layer is manual.** `ship_root` and `verify_shipped_roots` have no production
+caller; they run from `run.py audit` and from the demo. There is no systemd timer that ships the
+root on a schedule. The mechanism exists and is tested; the automation does not.
 
-- The **RAG corpus is fenced**: `storage/rag_rls.py::ensure_rag_rls` runs at every boot, idempotent,
-  ENABLE + FORCE RLS with a `tenant_id = current_setting('cirrel.tenant_id', true)` policy. An unset GUC
-  returns NULL, which matches zero rows — fail closed.
-- The **other 18 tenant tables are not fenced in production yet.** `storage/pg_rls.py` and
-  `deploy/pg/rls.sql` are generated and ready; the missing piece is binding the GUC per transaction in
-  `tenant_conn`. Applying the policies before that wiring would cause an outage.
+---
 
-That is open item **B-009** in the product backlog.
+## 5. Storage
+
+PostgreSQL is the only backend, and there is no selector. `store_conn.require_postgres_environment()`
+refuses to boot a deployment whose environment still names another backend.
+
+47 tables are created by the product code, in three groups:
+
+| Group | Tables |
+|---|---|
+| Tenant-scoped, fenced by RLS | `entitlement_state`, `credit_ledger`, `credit_balance`, `usage_daily`, `guard_state`, `captcha_pending`, `moderation_log`, `dump_jobs`, `broadcast_rules`, `automation_rules`, `automation_runs`, `tenant_prompt_overrides`, `memory_claims`, `memory_banks`, `proactive_handoffs`, `free_pass_claims` |
+| RAG corpus, fenced at runtime | `documents`, `document_chunks`, `ingest_jobs`, `rag_queries`, `document_chunks_fts` |
+| Profile-keyed core | `profiles`, `actions`, `approvals`, `messages`, `contacts`, `blocklist`, `thread_state`, `open_commitments`, `runs`, `rate_events` |
+| Operational | `turn_checkpoints`, `delivery_outbox`, `runtime_events`, `tenant_settings`, `full_control_log`, `captcha_cooldown`, `dump_pool`, `audit`, `webhook_queue`, `stars_payments`, `grant_outbox`, `chat_assets`, `locker_files`, `locker_links`, `settings`, `tenants`, `tenant_binds` |
+
+### Row-level security
+
+Two fences, both installed automatically at boot:
+
+- **Tenant tables:** `storage/tenant_rls.py::ensure_tenant_rls` runs `ENABLE` + `FORCE` + a policy
+  per table, idempotently. `storage/pg_backend.py::sync_scope_tenant` binds the GUC
+  `cirrel.tenant_id` from the turn scope on every statement.
+- **RAG tables:** `storage/rag_rls.py::ensure_rag_rls`, same shape, called when the store opens.
+
+An unset GUC returns `NULL`, which matches zero rows. That is fail-closed by construction.
+
+`tenants` and `tenant_binds` sit deliberately outside the fence: tenant routing has to be readable
+before a tenant is known. Every other unfenced table above is protected by `WHERE` clauses in
+application code rather than by the database. That is a real difference and it is stated rather than
+implied.
+
+Secrets are not in the database. They live in `.env` or the process environment and are referenced
+by name.
 
 ---
 
 ## 6. The model chain
 
 ```
-CIRREL_PROVIDER=fallback-chain
-  step 1  codebuddy/hy4flash-free          reasoning_effort=high   64k output
-  step 2  codebuddy/deepseek-v4.1-flash    reasoning_effort=low   128k output
+step 1  codebuddy/hy4flash-free          reasoning_effort=high
+step 2  codebuddy/deepseek-v4.1-flash    reasoning_effort=low
 ```
 
-Owner of the chain: `providers/chain_config.py`. Both steps use the **same** gateway base URL and the
-**same** client key; the router resolves the vendor prefix. No vendor endpoint and no vendor credential
-exists inside Cirrel.
+Owner: `providers/chain_config.py`. Both steps use the same gateway base URL and the same client
+key; the gateway resolves the vendor prefix. No vendor endpoint and no vendor credential exists
+inside Cirrel.
 
-Failover happens only on **transient** failures: 408, 409, 425, 429, 5xx, timeouts, connection resets. A
-400/401/403/404 never triggers a model switch, because a bad request or bad credentials would be rejected
-identically by every model — switching would only hide the cause.
+Failover fires on transient failures only: HTTP 408, 409, 425, 429, 5xx, timeouts, connection
+resets. A 400, 401, 403 or 404 never switches models, because a bad request or bad credentials would
+be rejected identically by every model, and switching would only hide the cause.
 
-Why Hy4 Flash is first: it answers tool calls with the exact tool name and a well-formed argument
-object, measured through the gateway. DeepSeek V4.1 Flash is faster but was observed, under a two-tool
-schema, merging tool names in 3 of 4 probes. With Cirrel's real always-on schema it behaved correctly in
-2 of 2 probes, but the risk is real, so it sits second. As a fallback a malformed call costs one rejected
-step; as a head it would cost the common path.
+Two additional guards: a circuit breaker skips a step that is not accepting requests, and once a
+single delta has been sent to the user the chain does not fail over at all. Continuing on another
+model mid-stream would produce two voices in one answer.
 
-Without credentials the system falls back to `LocalBrain` — deterministic, no network — and records that
-in the audit trail. There is no silent path to a different model.
+Without credentials the system falls back to `LocalBrain`, which is deterministic and makes no
+network calls, and records that choice in the audit trail. There is no silent path to a different
+model.
 
-All capabilities (image, image-edit, TTS, ASR, OCR, embeddings, rerank) go through the same gateway with
-the same key. Embedding and rerank knobs are provider-neutral on purpose: only the *value* names a
-vendor, so swapping provider is an env change.
+All capabilities — image, image edit, TTS, ASR, OCR, embeddings, rerank — go through the same
+gateway with the same key. The embedding and rerank knobs are provider-neutral on purpose: only the
+value names a vendor, so swapping provider is an environment change rather than a code change.
 
 ---
 
-## 7. What runs where
+## 7. Deployment
 
 ```
                         internet
                            │
                      ┌─────▼─────┐
                      │   Caddy   │  TLS, only /miniapp, /miniapp.html,
-                     └─────┬─────┘  /api/webapp/*, optional webhook + health
+                     └─────┬─────┘  /api/webapp/*, /api/skills/*, health
               ┌────────────┴────────────┐
               │                         │
     ┌─────────▼─────────┐    ┌──────────▼──────────┐
@@ -204,39 +191,40 @@ vendor, so swapping provider is an env change.
                     └─────────────┘
 ```
 
-Two systemd services on one VPS:
-
 | Unit | Role |
 |---|---|
 | `cirrel-bot.service` | Telegram long-poll, agent loop, tool execution |
-| `cirrel-ops.service` | Mini App + ops console HTTP server, bound to `127.0.0.1:8787` |
+| `cirrel-ops.service` | Mini App and ops console, bound to `127.0.0.1:8787` |
 
-Caddy exposes only `/miniapp`, `/miniapp.html`, `/api/webapp/*`, and optionally
-`/api/telegram/webhook` and `/api/health`. Every other path returns 404, so the ops console is never
-reachable from outside.
+The default delivery mode is long polling, which means no inbound port at all. A webhook mode exists
+and is fail-closed: `mode=webhook` without `CIRREL_WEBHOOK_SECRET` keeps long polling, and the
+ingest route answers 401 to every POST.
 
-The default delivery mode is **long polling**, which means no inbound port at all. A webhook mode exists
-and is **fail-closed**: `mode=webhook` without `CIRREL_WEBHOOK_SECRET` keeps long-poll, and the ingest
-route answers 401 to every POST.
-
-Both processes read and write the **same** PostgreSQL rows, which is why a package bought in the Mini App
-shows up in the bot immediately. Before the consolidation they read different databases, which was a
+Both processes read and write the same rows, which is why a plan bought in the Mini App appears in
+the bot immediately. Before the consolidation they read different databases, which was a
 user-visible bug.
+
+There is one host and no replica. A deploy restarts the bot service; long polls reconnect.
 
 ---
 
-## 8. The audit trail
+## 8. The tool system
 
-The property being protected: **no action without a trace, and no trace that can be edited.**
+96 tools are registered. Four more are offered as routes without a registry schema: `interaction_ask_user`,
+`media_generate_image`, `media_speak_aloud`, `tool_open_group`.
 
-| Mechanism | Effect |
-|---|---|
-| Append-only table | A database trigger rejects UPDATE and DELETE |
-| Hash chain | Each row stores `prev_hash`; editing any row breaks the chain |
-| Root written outside the DB | A full rewrite of the table is still detectable |
-| Advisory lock per transaction | Two processes cannot fork the chain silently |
+Tools are grouped into **28 drawers** across **6 domains** — `telegram`, `web`, `retrieval`,
+`memory`, `account`, `execution`. Twelve tools are always available; the rest are reached by opening
+a drawer, which activates at most five concrete tools for the next call.
 
-The summary the owner reads after a week away is derived from records the acting model cannot rewrite.
+The drawer taxonomy is defined in `tools/drawer_copy.py` and rebuilt at import by
+`tools/groups.py::set_offered`, which drops any drawer whose children are all unavailable in this
+process. A drawer that would offer nothing is not offered at all.
+
+Two properties are asserted at import: every registered tool belongs to exactly one drawer or the
+always-on set (`assert_registry_is_complete`), and the tier document in the product repo has a row
+for every registered tool. The second assertion is currently failing, because that document says 92
+tools and the registry holds 96 — see [Limits](06-limits.md).
 
 ---
 
@@ -244,13 +232,13 @@ The summary the owner reads after a week away is derived from records the acting
 
 | Decision | Reason |
 |---|---|
-| Package named `agent/`, adapters in `transport/` | The name states the role, not one platform |
-| LLM clients named `providers/` | It contains a router, HTTP clients and a registry, not an abstract "brain" |
-| `render/` sits at package root | Pure formatting library, not Telegram's property |
-| One log sink | `app.log` rotated + `events.jsonl` machine stream. No ad-hoc log files |
-| Zero mandatory dependencies | A 1 GB VPS runs `python run.py` with no pip install. Third-party packages are optional and imported lazily by the tool that needs them |
-| Tool names are `<namespace>_<action>` | `telegram_forward_message`, `web_fetch`. The namespace is reserved before the adapter exists, so `discord_*` will not collide |
-| Runtime strings and identifiers are English | Enforced by `tests/unit/repo/test_language_policy.py`. Owner-facing docs may be Indonesian |
+| Package named `agent/`, adapters in `transport/` | The name states the role rather than one platform |
+| LLM clients named `providers/` | It holds a router, HTTP clients and a registry rather than an abstract "brain" |
+| `render/` at package root | A pure formatting library rather than Telegram's property |
+| One log sink | `app.log` rotated plus an `events.jsonl` machine stream. No ad-hoc log files |
+| Zero mandatory dependencies | A 1 GB VPS runs `python run.py` with no `pip install`. Third-party packages are optional and imported lazily |
+| Tool names are `<namespace>_<action>` | `telegram_forward_message`, `web_fetch`. Namespaces are reserved before adapters exist, so `discord_*` will not collide |
+| Runtime strings and identifiers are English | Enforced by `tests/unit/repo/test_language_policy.py` |
 
 ---
 
@@ -258,11 +246,11 @@ The summary the owner reads after a week away is derived from records the acting
 
 | Component | Status |
 |---|---|
-| Web adapter | Contract ready in `agent/ports.py`, implementation not written |
-| Discord adapter | Namespace `discord_` reserved in `tools/_names.py`, not implemented |
-| WhatsApp / Instagram | Undecided between official and unofficial APIs. Research deferred per platform |
+| Web adapter | Contract ready in `agent/ports.py`, not implemented |
+| Discord adapter | Namespace `discord_` reserved, not implemented |
+| WhatsApp, Instagram | Undecided between official and unofficial APIs. Deferred per platform |
 | Separate vector service | Deliberately not built. pgvector covers the measured need |
-| Telethon sidecar | Needs a separate process and a narrow socket, not one process with the model caller |
+| Telethon sidecar | Needs a separate process and a narrow socket rather than one process with the model caller |
 | Monthly billing | Phase 2. No SKU exists |
 
 ---

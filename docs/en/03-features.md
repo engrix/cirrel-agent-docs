@@ -1,175 +1,169 @@
 # Features
 
-Every row carries a status, because "we support that" and "that works today" are different statements.
+Every row carries a status. "Supported" and "works today" are different statements, and the
+difference is the point of this page.
 
 | Status | Meaning |
 |---|---|
-| **live** | Wired end to end, reachable by a user, exercised by tests |
-| **live, gated** | Works, but only on a plan that includes it, or only for the owner/admin |
-| **built, dormant** | Code is complete and tested, but the external precondition does not exist yet |
-| **partial** | Works with a documented limitation that is not going away soon |
-| **absent** | Not built. Listed so nobody has to guess |
+| **live** | Runs in production and is exercised by real traffic |
+| **gated** | Implemented and tested, but the precondition does not exist yet |
+| **partial** | Works, with a named limitation |
+| **dormant** | Code exists and is not reached in the running bot |
+| **absent** | Not implemented |
 
 ---
 
-## 1. Conversation
+## Conversation
 
-| Feature | Status | Notes |
+| Feature | Status | Note |
 |---|---|---|
-| Multi-turn chat with history | **live** | 32 turns per chat (`DEFAULT_HISTORY_CAP`) plus a 40-entry action journal re-injected every turn |
-| Live streaming draft with Stop button | **live** | Draft edits throttled to 1.5 s and ≥24 chars added, so the reader sees progress instead of flicker. Stop sends an explicit stopped message |
-| Auto context compaction | **live** | Fires at 0.7 of the tier window, or when the bounded turn window hits 0.5 of the history cap — never "every N rounds" |
-| Per-plan context window | **live** | Free 200k tokens, Guard/Pro/Bundle 750k (`config/tier_config.py`). Values are DB-overridable per tier |
-| Rich message rendering | **live** | Markdown → Telegram Rich Message: tables, alignment, task lists, emoji callouts, spoilers, footnotes, LaTeX, labelled code blocks. Measured live against @cirrelbot in 4 probe rounds / 119 calls |
-| Nine-language UI | **live** | en, id, zh, ja, ko, es, de, fr, other. The model works in English and mirrors your language |
-| Photo / voice / PDF understanding | **live** | 6 MB photo, 12 MB audio, 20 MB PDF caps; over-limit files are refused, not truncated |
-| Album handling | **live** | Up to 10 photos, 1.2 s debounce so one album produces one answer |
-| Inline mode | **live** | The answer appears where the user pastes it, never in the asking chat |
+| Multi-turn conversation | live | 32 turns of history at `173fff3`, compacted past that |
+| Streaming draft | live | Edits throttled to ≥1.5 s and ≥24 characters |
+| Rich rendering | live | Tables, task lists, LaTeX, code blocks, spoilers, blockquotes |
+| Nine languages | live | `en, id, zh, ja, ko, es, de, fr, other`. Model always reads English and mirrors the user |
+| Buttons for questions | live | `interaction_ask_user`, 90 s timeout, falls through on expiry |
+| Response modes | live | `/mode` selects register, not capability |
+| Control modes | live | `/controlmode` selects `approval` or `full_control` |
 
----
+## Media
 
-## 2. Memory
-
-| Feature | Status | Notes |
+| Feature | Status | Note |
 |---|---|---|
-| Durable memory claims | **live** | `memory_write_claim` requires a **verbatim quote** from the source. A claim without a quote is mechanically rejected |
-| Claim lineage | **live** | `memory_explain` shows where a remembered fact came from: quote, evidence, first-seen, and what replaced it |
-| Claim supersession | **live** | A changed fact supersedes the old claim in place instead of appending a contradiction. The dated trail is kept |
-| Automatic memory upkeep | **live** | Expired claims are **marked**, not deleted; twins are merged instead of accumulating; the bank is rebuilt; orphans are swept. Runs only when there is a change |
-| Per-chat history | **live** | Stored in `data/tenants/<tenant>/memory.json`, one folder per client |
-| Purge my memory | **live** | Available from the Mini App (`/api/webapp/memory/purge`), audited |
-| Semantic memory per profile (Qdrant) | **absent** | Postponed. PostgreSQL + pgvector covers the measured need; a separate vector service was judged over-engineering for a 1 GB VPS |
+| Read a photo | live | 6 MB ceiling |
+| Read a voice note | live | 12 MB ceiling, transcribed through the gateway |
+| Read a PDF | live | 20 MB ceiling, Telegram's bot-side download cap |
+| Generate an image | live | 1 credit per call, metered against the daily credit budget |
+| Generate a voice note | live | 1 credit per call |
+| Album handling | live | 10 photos, 1.2 s debounce, one answer for the group |
+| Document delivery | live | Through a per-tenant locker with a hard quota at the write path |
 
----
+## Telegram operation
 
-## 3. Tools and automation
-
-| Feature | Status | Notes |
+| Feature | Status | Note |
 |---|---|---|
-| 100 callable actions | **live** | 96 registry tools + 4 route-only offers. See [Capabilities](04-capabilities.md) |
-| Tool drawers (8 domains, 30 categories) | **live** | The model sees 11 core tools always; the rest open on demand, max 5 per drawer. Reduces selection bias from 74 competing schemas to a short menu |
-| Reminders | **live** | `reminder_schedule`, `reminder_list`, `reminder_cancel`. Delivered by a worker that walks every opened tenant, so one client's reminder fires in that client's scope |
-| Morning brief | **live, off by default** | Deterministic composer, not a model call. Only sends when you switch it on. Empty prompt = skip with a log line. A missing timezone falls back to `Asia/Jakarta` and says so |
-| Proactive handoffs | **live, off by default** | Background work writes an offer; it appears next turn as something you can send, cancel or ignore. Ignoring is a valid outcome, not pending work |
-| Broadcast rules | **live, gated** | Guard and above. Aggregate clamp 20 sends/second, held-row deadline, metered daily |
-| Automation rules (trigger → action) | **live, gated** | Guard and above. Backend v1 supports daily and weekly schedule triggers only — a per-message trigger shows disabled with a note |
-| Dump jobs (history export) | **live, gated** | Guard and above. Paged job with escrow Stars and refunds |
-| Skills (on-demand playbooks) | **live** | 13 shipped skills loaded with `skill_load`. They are **data**, not prompt law — the loader exists so the model can read a procedure before claiming it does not know one |
-| Sandboxed command execution | **live, optional** | E2B-backed, one-shot sandbox per call, or a persistent workspace with a 30-minute TTL. Needs `E2B_API_KEYS`; without it the feature is unavailable rather than degraded silently |
+| Send, edit, delete | live | |
+| Pin, unpin | live | |
+| React | live | Always-on tool |
+| Forward, copy | live | |
+| Polls | live | |
+| Media groups | live | |
+| Venues, contacts, dice | live | |
+| Widgets, shared widgets, ephemeral messages | live | Bot API 10.4 surface |
+| Managed bots | partial | Lifecycle tools exist; requires the managed-bot flag on the parent bot |
+| Stars payments | live | Weekly subscriptions and credit packs |
+| Business connection | gated | The code path exists; Secretary Mode is not open for @cirrelbot |
+| Chat Automation | gated | Same rollout dependency |
+| Bot-to-bot messaging | gated | Requires a BotFather flag |
+| Guest mode | gated | Requires a BotFather flag |
 
----
+## Moderation
 
-## 4. Telegram operations
-
-| Feature | Status | Notes |
+| Feature | Status | Note |
 |---|---|---|
-| Send / edit / delete / pin / react | **live** | Including rich text, effects, ephemeral messages, media groups, venues, locations, contacts, dice, documents, polls |
-| Forward / copy / bulk delete | **live** | Single and batch variants |
-| Read chat and member info | **live** | Chat info, administrators, member count, member detail, profile photos, gifts, boosts |
-| Group moderation | **live, gated** | Guard and above: ban, unban, mute, unmute, warn, delete, captcha toggle. Captcha state is persisted, and moderation events are logged |
-| Bot identity management | **live, owner-only** | `telegram_set_bot_commands`, `set_bot_name`, `set_bot_description` are deployment-global — they mutate every served client's bot, so they are refused for anyone but the deployment owner |
-| Managed bots (create a client's own bot) | **live, gated** | Guard and above. Non-secret metadata only: bot id, username, timestamps. Never the token |
-| Payments (Stars invoice) | **live** | Invoice minted server-side, SKU price locked in the server, amount validated on `successful_payment`. A forged payload or wrong amount is rejected, not honoured |
-| Bot API widgets | **live** | Rich widgets, shared widgets, widget data edits |
-| Business connection / Secretary Mode | **built, dormant** | See below |
-| User-account Telethon sessions | **removed** | Deleted by owner ruling. No tool accepts a session string, no session is stored in the DB |
+| Ban, unban, mute, unmute, warn | live | Guard plan and above |
+| Delete a message | live | Guard plan and above |
+| Join captcha | live | Guard plan and above, with a cooldown table |
+| Join request approval | live | Handled on the inbound update |
+| Full moderation log | live | Written to `moderation_log`, tenant-scoped |
 
-### Secretary Mode
+## Memory
 
-The code for answering **as your own account** in Telegram's Chat Automation lane exists and is
-tested: surface resolution, business connection state, business message handling, the reply path via
-`business_connection_id`.
-
-**Chat Automation is not open for @cirrelbot yet.** That is a Telegram-side rollout, not something the
-product can switch on. So:
-
-- The Mini App page explains the three taps with Telegram's own walkthrough video and offers the one
-  action that exists today: opening @cirrelbot in Telegram.
-- There is no spinner, no waitlist, no "connected" state.
-- The internal status is **dormant**, and the UI copy says so.
-
-When Telegram opens the lane, the code path is already in place.
-
----
-
-## 5. Web and documents
-
-| Feature | Status | Notes |
+| Feature | Status | Note |
 |---|---|---|
-| Web search | **live** | Layered: Tavily → Firecrawl → DuckDuckGo HTML → direct HTTP. No key needed for the last resort |
-| Fetch one exact URL | **live** | — |
-| Map a site (URL enumeration) | **live** | Cheap: lists URLs without fetching contents |
-| Crawl a site | **live** | Job-based; meant to run after a map tells you which pages matter |
-| Document search over your own corpus | **live** | Hybrid: PostgreSQL `tsvector` + GIN for lexical, `vector(1024)` + HNSW for semantic, merged with reciprocal rank fusion. One document contributes at most one quote, so a long file cannot flood the results |
-| Four retrieval states | **live** | `FAILED` (engine broke) / `KB_MISS` (no match) / `HIT_WEAK` (lexical only) / `HIT` (reranked with citations). `FAILED` is not `KB_MISS`, and neither becomes an invented answer |
-| Ingest / forget documents | **live** | Changes go to audit. Web results are **never** ingested into the corpus |
-| Provider-neutral embedding/rerank | **live** | Knobs are `CIRREL_EMBED_MODEL` / `CIRREL_RERANK_MODEL` / `CIRREL_EMBED_DIM`. Swapping provider is an env change, not a code change |
+| Durable claims | live | Requires a verbatim quote, mechanically rejected otherwise |
+| Claim lineage | live | `memory_explain` shows quote, handles, first-seen, what replaced it |
+| Supersession | live | A changed fact replaces the old claim in place |
+| Conversation memory | live | Per chat, redacted before it reaches a prompt |
+| Episode recall | live | `media_recall` and the RAG episode lane |
+| Compaction to claims | dormant | Compaction writes notes and an episode, never a claim. B-011 |
 
----
+## Retrieval
 
-## 6. Media generation
-
-| Feature | Status | Notes |
+| Feature | Status | Note |
 |---|---|---|
-| Generate an image | **live, metered** | Free 2 / Guard 5 / Pro 25 / Bundle 25 per day |
-| Text to speech (voice note) | **live, metered** | Free 10 / Guard 20 / Pro 100 / Bundle 100 per day |
-| Read back earlier photos | **live** | `media_recall` is a core tool, always available |
+| Corpus search | live | Hybrid lexical (`tsvector` + GIN) and semantic (pgvector + HNSW) |
+| Four explicit result states | live | `FAILED`, `KB_MISS`, `HIT_WEAK`, `HIT` |
+| Citations | live | `[K1]…[KN]` |
+| Document ingest and forget | live | Every change is audited |
+| Web search | live | Tavily, then Firecrawl, then HTML fallback |
+| Web fetch, map, crawl | live | SSRF-guarded at the URL layer |
+| HNSW acceleration | partial | The index exists and is healthy; the planner does not choose it at current corpus size. B-012 |
 
-These are the only two metered media tools, and the caps are enforced per plan. Generation is not
-unlimited on any plan.
+## Scheduling and automation
 
----
+| Feature | Status | Note |
+|---|---|---|
+| Reminders | live | Create, list, cancel |
+| Morning brief | live | Scheduled digest |
+| Broadcast rules | live | Quota-gated per plan |
+| Automation rules | live | Quota-gated, with an execution hook |
+| History export | live | Dump jobs, quota-gated per plan |
 
-## 7. Control surfaces
+## Execution
 
-### Telegram Mini App
+| Feature | Status | Note |
+|---|---|---|
+| Sandboxed bash | live | Daytona on Free and Guard with no network; E2B on Pro and Bundle |
+| Persistent workspace | live | 30 min on Free and Guard, 60 min on Pro and Bundle |
+| File read, write, list | live | Inside the sandbox only |
+| PTY session | live | Same isolation boundary as bash |
+| Internet inside the sandbox | partial | Available on Pro and Bundle. Both E2B create paths pass `allow_public_traffic: False`, and the flag reads as inbound exposure rather than egress. **Unconfirmed** |
 
-A web app served under `/miniapp`, opened from the bot's menu button. It is a **control surface**, not
-a second product.
+## Surfaces
 
-| Area | What you can do |
+| Feature | Status | Note |
+|---|---|---|
+| Telegram bot | live | Long polling by default |
+| Webhook mode | live | Fail-closed: without `CIRREL_WEBHOOK_SECRET` it stays on long polling |
+| Mini App | live | Plan, usage, persona, memory, workflows |
+| Ops console | live | `127.0.0.1:8787`, never exposed through Caddy |
+| Web adapter | absent | Contract in `agent/ports.py` |
+| Discord adapter | absent | Namespace reserved |
+| WhatsApp, Instagram | absent | Undecided |
+
+## Safety
+
+| Feature | Status | Note |
+|---|---|---|
+| Approval card on irreversible actions | live | Default mode |
+| Monotone risk merge | live | `worst(rule_based, llm_suggested)` in the CLI path |
+| Machine-only gate in the bot path | live | `classify_tool_call` takes no LLM input |
+| Append-only audit with hash chain | live | Trigger plus SHA-256 plus advisory lock |
+| Audit root shipping | **dormant** | `ship_root` has no production caller and no timer. Manual through `run.py audit` |
+| Approval resume after restart | **dormant** | `resume_abandoned_approvals` is called only by tests |
+| Full-control action log | live | Every uncarded action is recorded |
+| Outbound idempotency for chat replies | **absent** | `finalize` sends directly with no key. Duplicate suppression is inbound only |
+| Ops console resuming a bot pause | **absent** | The two processes use different approval stores |
+
+## Removed
+
+| Feature | Removed because |
 |---|---|
-| Plan | See your package, buy with Stars, top up credits, claim the 24h free pass |
-| Usage | Credits used/limit with reset time, per-tool usage |
-| Settings | Timezone, display name, language, persona, response preferences |
-| Persona | Edit the persona block that gets spliced under the identity block |
-| Memory | See claim counts, purge your memory |
-| Control mode | Switch `approval` / `full_control` — the change reaches the bot, not just the UI |
-| Workflows | Broadcast rules, automation rules, dump jobs — one page, three tabs |
-| Proactive | Turn offers on/off and set quiet hours. **Default off** |
-| Updates | Release notes, read/unread tracking |
-| Connect | Connection list with a revoke result |
-
-Payments after checkout update without a reload; while processing, the screen says "Confirming your
-payment…". A failed package list disables the buy button instead of guessing a price.
-
-### Ops console
-
-`127.0.0.1:8787`, seven tabs: overview, approvals, actions, audit, profiles, logs, billing. It is bound
-to localhost and Caddy exposes none of it, so the console is never reachable from the internet.
-
-It shows memory claim counts per account.
+| Per-client Telethon sessions | Owner ruling. No session is stored |
+| `uncensored` mode | Folded into the default conduct contract |
+| `quick` / `deep` depth selector | Withdrawn; every turn runs the same directive |
+| 3-day trial | Replaced by the 24-hour free pass |
+| `CIRREL_BACKEND` selector | PostgreSQL is the only backend |
+| Windows `.bat` launcher | Deployment moved to a VPS |
 
 ---
 
-## 8. Safety and integrity
+## Reading the dormant rows
 
-| Property | Status | How it is enforced |
-|---|---|---|
-| Approval gate on irreversible actions | **live** | `guardrails/control_gate.py` classifies the tool call itself, not prose |
-| Exact-call resume | **live** | The held call is persisted before the card is sent and executed as-is on approval |
-| Single-shot decisions | **live** | `CheckpointStore.decide()` acts on PENDING only |
-| Append-only audit with hash chain | **live** | A DB trigger rejects UPDATE/DELETE; each row stores `prev_hash`; the root is written outside the DB; appends take a per-transaction advisory lock so two processes cannot fork the chain |
-| No double send | **live** | Idempotency key at the **action** level, not the connection's `update_id`. `execute()` refuses a second send for the same key; the outbox claims `due → sending` in one transaction |
-| No sending as the wrong identity | **live** | `ProfileContext` is attached by the transport; no tool accepts `profile_id` as an argument |
-| Rate limits | **live** | 20 turns/minute/tenant and 240 model calls/60 s/tenant. A burst from one tenant cannot starve the others |
-| Outbound URL guard (SSRF) | **live** | Fail-closed on outbound URLs |
-| Secret redaction | **live** | Secrets are redacted before they reach logs or reports |
-| Row-level security on the RAG corpus | **live** | Five corpus tables are ENABLE + FORCE RLS with a tenant GUC; an unset GUC reads zero rows (fail-closed) |
-| Row-level security on the other 18 tenant tables | **partial** | Policies are generated and ready, but applying them today would cause an outage because the tenant GUC is not yet bound per transaction. Tracked as open item B-009 in the product backlog |
+A dormant row is not a bug report. It is a component that exists, is tested, and is not reached by
+the running bot. Three of them matter enough to name:
 
-The last row is the state of the deployment, not a future promise.
+**Audit root shipping.** The hash chain is append-only and atomic. The fourth layer, writing the
+chain root outside the database so a full rewrite is detectable, runs only when an operator invokes
+it. Without a timer, a full table rewrite between manual runs would not be caught.
+
+**Approval resume.** A pause that is approved after the process restarts is never resumed
+automatically. The recovery function exists and its tests pass; nothing calls it in production.
+
+**Ops console approvals.** The console reads the `approvals` table; the bot writes
+`turn_checkpoints`. An operator who pauses a turn sees the card in Telegram and not in the console,
+and `/api/approve` against a bot checkpoint raises `KeyError`.
 
 ---
 
-Next: [Capabilities](04-capabilities.md) — the tool inventory.
+Next: [Capabilities](04-capabilities.md).

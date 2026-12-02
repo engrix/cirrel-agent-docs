@@ -1,242 +1,198 @@
 # Capabilities
 
-Cirrel has **100 callable actions**: 96 registry tools plus 4 route-only offers, across 8 domains and
-30 drawers, with 11 available on every request.
+Cirrel exposes **96 registered tools** and **4 route-only offers**, grouped into **28 drawers**
+across **6 domains**. Twelve tools are available on every request.
 
-That number is maintained mechanically. A test asserts every registered tool has a row in the tier
-table, and a count mismatch fails the suite.
-
-It does **not** mean the model sees 100 tools on every request. It sees **11**, and opens the rest on
-demand.
+Read from `tools/_registry.py::BY_NAME` and `tools/groups.py` at commit `173fff3`.
 
 ---
 
-## Why drawers exist
+## 1. How tools reach the model
 
-Dumping 96 tool schemas into every request causes a measurable problem: the model picks worse tools.
-Not because it is confused, but because 96 similar-looking names compete for attention and it starts
-matching on words instead of on the operation it needs.
-
-So the registry is organised in **three layers**:
+The model does not see 96 tools. It sees twelve, plus one opener.
 
 ```
-DOMAIN      a group of related jobs        "change this chat"
-  CATEGORY    one drawer inside a domain   "message_write"
-    CHILD       one callable action        "telegram_pin_message"
+12 always-on tools
+        │
+        ▼
+tool_open_group(domain)      lists the drawers in that domain
+        │
+        ▼
+tool_open_group(category)    activates at most 5 concrete tools
+        │
+        ▼
+the activated tools appear on the NEXT tool call in the same turn
 ```
 
-- The model always sees the 8 domains, each with a one-line *when to use this* hint.
-- It calls `tool_open_group` with a domain → gets the categories with their own hints.
-- It calls `tool_open_group` again with a category → up to 5 concrete tools become visible **on its
-  next call in the same turn**.
-- Drawers decay: a drawer opened but unused auto-closes after a few rounds, and the result carries a
-  countdown so the model can plan around it.
+This is why a drawer whose children are all unavailable in a given process is not offered at all:
+opening it would be a promise the process cannot keep.
 
-`assert_registry_is_complete()` runs at import and fails hard if any registry tool belongs to no drawer
-and is not core, so the taxonomy cannot drift from the registry.
-
-### The 11 always-on tools
-
-Available on every request with no drawer:
-
-| Tool | Why it is core |
-|---|---|
-| `web_search` | A live fact is the most common need; hiding it behind a drawer recreates the "can't look anything up" bug |
-| `web_fetch` | The natural follow-up to a search |
-| `media_recall` | Reading back an earlier photo is a core ability, not a drawer |
-| `media_generate_image` | Route-only, but core: generation is a top-level action |
-| `media_speak_aloud` | Route-only, same reason |
-| `interaction_ask_user` | Route-only. Asking one question with buttons must never require opening a drawer |
-| `reminder_schedule` / `reminder_list` / `reminder_cancel` | Used constantly and generic across domains |
-| `skill_load` | Playbooks are data. The loader must be reachable or the model claims a documented procedure does not exist |
-| `memory_write_claim` | Deliberately core. The root cause of an earlier "notes are empty" defect was that no writer was reachable at all |
-
-`memory_explain` and `memory_get` are read-only siblings, so they stay in the `memory_claims` drawer
-rather than consuming a core slot.
-
----
-
-## The 8 domains
-
-| Domain | When it is the right place | Drawers |
-|---|---|---|
-| **telegram** | A client asks you to change the conversation you are in: pin the price, react, fix your own typo, check who runs this group. Creating the client's own bot under this manager bot lives here too. Scoped to this chat and the bot's own account | 20 |
-| **generation** | The answer needs an image or a voice note that does not exist yet, made from a description in this turn. New bytes, not editing a photo the client already sent | 1 |
-| **web** | A fact could have changed since you last saw it. When memory alone would be a guess, go outside and come back with a source | 2 |
-| **retrieval** | The question is about something this client supplied or confirmed: their price list, a signed note, a decision from an earlier meeting. A closed, trusted corpus — a miss is a miss, not a web guess | 1 |
-| **interaction** | You are one detail short and only the client can supply it, or a choice is genuinely theirs | 1 |
-| **memory** | The client wants you to come back later, on a date or after a delay, without being asked again | 2 |
-| **account** | The client's own profile data: timezone, display name, the clock that makes "today" real | 1 |
-| **execution** | A claim needs a real command to verify it: inspect a file, run a short script, check a package, fetch a page with outbound internet | 2 |
-
----
-
-## Inventory: telegram (75 actions, 20 drawers)
-
-### Messages you write
-`telegram_pin_message` · `telegram_react_to_message` · `telegram_edit_bot_message` ·
-`telegram_delete_bot_message` · `telegram_send_rich_text` · `telegram_send_effect` ·
-`telegram_edit_bot_message_rich` · `telegram_send_ephemeral`
-
-### Media delivery
-`telegram_send_media` · `telegram_send_media_group` · `telegram_edit_media` ·
-`telegram_send_venue` · `telegram_send_location` · `telegram_send_contact` ·
-`telegram_send_dice` · `telegram_send_document`
-
-### Copy and delete
-`telegram_forward_message` · `telegram_copy_message` · `telegram_forward_messages` ·
-`telegram_copy_messages` · `telegram_delete_messages` · `telegram_delete_reaction` ·
-`telegram_unpin_all`
-
-### Polls
-`telegram_send_poll` · `telegram_stop_poll`
-
-### Files and media context
-`telegram_get_file` · `telegram_user_profile_photos` · `telegram_user_profile_audios`
-
-### Moderation *(Guard and above)*
-`guard_ban` · `guard_unban` · `guard_mute` · `guard_unmute` · `guard_warn` · `guard_delete` ·
-`guard_captcha_toggle`
-
-### Dump *(Guard and above)*
-`telegram_dump_history` · `telegram_dump_job_status`
-
-### Widgets
-`telegram_send_widget` · `telegram_send_shared_widget` · `telegram_edit_widget_data` ·
-`telegram_edit_shared_widget_data`
-
-### Bot identity
-`telegram_bot_info` · `telegram_chat_info` · `telegram_menu_button` · `telegram_get_unique_gift` ·
-`telegram_get_chat_share_theme_backdrops` · `telegram_set_bot_commands` *(owner-only)* ·
-`telegram_set_bot_name` *(owner-only)* · `telegram_set_bot_description` *(owner-only)*
-
-### Bot API facts (read-only)
-`telegram_get_me` · `telegram_get_my_star_balance` · `telegram_get_star_transactions` ·
-`telegram_get_available_gifts` · `telegram_get_my_default_administrator_rights` ·
-`telegram_get_chat_menu_button` · `telegram_get_chat_administrators` ·
-`telegram_get_chat_member_count` · `telegram_get_chat_member` ·
-`telegram_get_user_profile_photos` · `telegram_get_user_profile_audios` ·
-`telegram_get_forum_topic_icon_stickers` · `telegram_get_user_gifts` · `telegram_get_chat_gifts` ·
-`telegram_get_user_chat_boosts` · `telegram_get_business_connection` ·
-`telegram_business_connection_status` · `telegram_bot_capabilities` · `telegram_send_bot_message`
-
-### Managed bots *(Guard and above)*
-`telegram_manage_bot_status` · `telegram_manage_bot_link`
-
-### Payments
-`telegram_create_invoice_link` · `telegram_send_invoice` · `telegram_star_balance` ·
-`telegram_star_transactions` · `telegram_available_gifts`
-
----
-
-## Inventory: everything else (21 registry tools + 4 route-only)
-
-Registry count per domain, measured by importing the registry (`tools/_registry.py` + `tools/groups.py`):
-
-| Domain | Registry tools | Drawers |
-|---|---|---|
-| telegram | 75 | 20 |
-| memory | 5 | 2 (`memory_claims`, `memory_reminders`) |
-| web | 4 | 2 (`web_search_fetch`, `web_map_crawl`) |
-| retrieval | 4 | 1 (`retrieval_corpus`) |
-| account | 3 | 1 (`account_profile`) |
-| execution | 2 | 2 (`execution_bash`, `execution_workspace`) |
-| generation | 1 | 1 (`generation_visual`) |
-| core (no drawer) | 2 | — |
-| **total** | **96** | **30** |
-
-### Web (4)
-`web_search` · `web_fetch` · `web_map` · `web_crawl`
-
-### Retrieval (4)
-`rag_search` · `rag_get_chunk` · `rag_ingest_document` · `rag_forget_document`
-
-### Memory and reminders (5)
-`memory_explain` · `memory_get` (read-only, `memory_claims` drawer) ·
-`reminder_schedule` · `reminder_list` · `reminder_cancel` (`memory_reminders` drawer)
-
-### Generation (1 registry + 2 route-only)
-`media_recall` (registry) · `media_generate_image` · `media_speak_aloud` (route-only)
-
-### Execution (2)
-`execution_run_bash` · `execution_workspace`
-
-### Account (3)
-`profile_get` · `profile_set_timezone` · `profile_set_name`
-
-### Core with no drawer (2)
-`memory_write_claim` · `skill_load`
-
-### Route-only (4)
-`interaction_ask_user` · `media_generate_image` · `media_speak_aloud` · `tool_open_group`
-
-The `interaction` domain has one drawer (`interaction_decision`) whose only child is
-`interaction_ask_user` — which is route-only, so it contributes zero registry tools while still being a
-real offer.
-
----
-
-## Tiers: who can call what
-
-Two independent axes:
-
-**Access tier** — which plan may use the tool. Read live from `ToolSpec.min_plan`. In practice only two
-values are used: `free` and `guard`. There is no `pro`-only or `bundle`-only tool. Tools marked
-`admin-owner` are refused for every served client regardless of plan, because their mutations affect the
-whole bot token:
-
-```
-telegram_set_bot_commands · telegram_set_bot_name · telegram_set_bot_description
-```
-
-**Exposure tier** — when the schema reaches the model: `ALWAYS_ON` (11), drawer child (94 registry tools
-+ 3 route-only names), `ROUTE_ONLY` (4), or `CONDITIONAL_TOOLS` (1: `proactive_resolve`, offered only on
-a turn that has a handoff to resolve).
-
-A `free` tool can still be asleep in a drawer. An `admin-owner` tool still has an exposure tier. The two
-axes do not imply each other.
-
----
-
-## What the tools cannot do
-
-| Cannot | Why |
-|---|---|
-| Accept a `profile_id` argument | The transport attaches `ProfileContext`. A tool that took a profile id could send as the wrong identity — the worst bug class in a multi-identity agent |
-| Store a client-supplied Telethon session | Removed by owner ruling. No tool accepts a session string, none is stored |
-| Read another tenant's data | Stores resolve through the running turn's tenant. The RAG corpus additionally has row-level security with a tenant GUC |
-| Send a broadcast outside its quota | Broadcast is metered per plan with an aggregate rate clamp |
-| Change its own policy or credentials | Protected paths require the owner, and internal-harm methods are denied deployment-wide |
-| Reach a chat the bot was never added to | A platform fact, not a limitation to work around. The `[SURFACE]` block tells the model its actual reach each turn, including the gap |
-
----
-
-## Route-only offers
-
-Four tools are assembled outside the `ToolSpec` registry but are real offers to the model:
+### The twelve always-on tools
 
 | Tool | What it does |
 |---|---|
-| `tool_open_group` | Two-stage drawer opening. The enum is the union of domain and category names |
-| `interaction_ask_user` | Sends a question with buttons. 90-second timeout |
-| `media_generate_image` | Produces image bytes through the media provider, then sends them |
-| `media_speak_aloud` | Same for a voice note |
+| `web_search` | Search the web through layered providers |
+| `web_fetch` | Fetch one URL and return its content |
+| `memory_write_claim` | Store a durable claim, requires a verbatim quote |
+| `media_recall` | Retrieve a previously generated artifact |
+| `reminder_schedule` | Create a reminder |
+| `reminder_list` | List reminders |
+| `reminder_cancel` | Cancel a reminder |
+| `skill_load` | Load one of 19 shipped skills |
+| `telegram_react_to_message` | Add or remove a reaction |
+| `interaction_ask_user` | Ask a question with buttons, waits 90 s |
+| `media_generate_image` | Generate an image |
+| `media_speak_aloud` | Generate a voice note |
 
-They carry no `min_plan`, so all four are free.
+The last three are also route-only: they are offered as routes without a registry schema, so they
+do not pass through the registry gate that would enforce a per-tool cap.
 
 ---
 
-## Verifying these numbers
+## 2. Domains and drawers
 
-From the product repo:
+| Domain | Drawers | Tools reachable |
+|---|---|---|
+| `telegram` | 19 | 62 |
+| `execution` | 4 | 6 |
+| `retrieval` | 1 | 4 |
+| `account` | 1 | 3 |
+| `memory` | 1 | 2 |
+| `web` | 1 | 2 |
 
-```bash
-python -c "import sys; sys.path.insert(0,'backend/src')
-from cirrel.tools import _registry as R, groups as G
-print(len(R.BY_NAME), len(G.GROUPS), len(G.DOMAINS), len(G.ALWAYS_ON))"
-```
+### `telegram` — 19 drawers
 
-It prints `96 30 8 11`. If it prints anything else, this page is out of date.
+| Drawer | Tools |
+|---|---|
+| `telegram_message_write` | send, edit, edit rich, delete, send rich text |
+| `telegram_message_copy` | copy one, copy many, forward one, forward many, pin |
+| `telegram_message_react` | react, delete reaction, send effect, stop poll |
+| `telegram_media_send` | send media, media group, document, contact, location |
+| `telegram_file_delivery` | get file |
+| `telegram_media_context` | edit media, get chat photo, user profile photos, audios |
+| `telegram_poll` | send poll, unpin all |
+| `telegram_moderation` | chat info, administrators, member, member count |
+| `telegram_guard_actions` | ban, mute, warn |
+| `telegram_dump` | dump history, dump job status |
+| `telegram_widgets` | send widget, shared widget, ephemeral, menu button |
+| `telegram_bot_identity` | get me, bot info, bot capabilities, set commands |
+| `telegram_bot_profile` | set name, set description, default admin rights, manage link |
+| `telegram_read_chat` | gifts, star transactions, unique gift, share theme backdrops, forum icons |
+| `telegram_read_profile` | user gifts, chat boosts, star balance, gift catalogue |
+| `telegram_read_boosts` | user chat boosts, available gifts |
+| `telegram_business` | business connection, invoice link, send invoice, edit widget data |
+| `telegram_managed_bots` | manage bot status, edit shared widget data |
+| `telegram_payments` | send invoice, create invoice link, star balance, star transactions |
+| `telegram_payments_read` | get star transactions, available gifts, get unique gift |
+
+### `execution` — 4 drawers
+
+| Drawer | Tools |
+|---|---|
+| `execution_bash` | `execution_run_bash` |
+| `execution_files` | read file, write file, list directory |
+| `execution_terminal` | `execution_run_pty` |
+| `execution_workspace` | `execution_workspace` |
+
+### `retrieval`, `account`, `memory`, `web`
+
+| Drawer | Tools |
+|---|---|
+| `retrieval_corpus` | search, get chunk, ingest document, forget document |
+| `account_profile` | get, set name, set timezone |
+| `memory_claims` | get, explain |
+| `web_map_crawl` | map site, crawl site |
+
+---
+
+## 3. Moderation, gated at Guard
+
+Eleven tools require the Guard plan or above. All of them mutate a chat on behalf of the operator.
+
+| Tool | Effect |
+|---|---|
+| `guard_ban` | Remove a member and prevent return |
+| `guard_mute` | Restrict a member from sending |
+| `guard_unmute` | Restore a member's ability to send |
+| `guard_unban` | Lift a ban |
+| `guard_warn` | Record a warning |
+| `guard_delete` | Delete a message |
+| `guard_captcha_toggle` | Turn the join captcha on or off |
+| `telegram_dump_history` | Export chat history |
+| `telegram_dump_job_status` | Read a dump job |
+| `telegram_manage_bot_link` | Change a managed bot's link |
+| `telegram_manage_bot_status` | Enable or disable a managed bot |
+
+The gate is `tools/_registry.py::plan_denial`, called before the executor. A refusal is returned as
+the tool result and the executor never runs.
+
+---
+
+## 4. Skills
+
+Nineteen skills ship with the product, loaded on demand through `skill_load`.
+
+| Skill | Purpose |
+|---|---|
+| `approval-decision-brief` | Write a decision brief for an approval |
+| `bot-to-bot-coordination` | Coordinate with another bot |
+| `command-workflow` | Structure a multi-command task |
+| `conversation-reply-craft` | Shape a reply to a conversation |
+| `corpus-evidence-answer` | Answer from the corpus with citations |
+| `data-backed-report` | Build a report from measured data |
+| `deliver-files-as-attachments` | Deliver generated files |
+| `frontend-design` | Build a Mini App surface |
+| `image-prompt-craft` | Write an image prompt |
+| `managed-bot-lifecycle` | Operate a managed bot |
+| `professional-docx` | Produce a Word document |
+| `professional-pdf` | Produce a PDF |
+| `professional-slides` | Produce slides |
+| `professional-xlsx` | Produce a spreadsheet |
+| `shell-command-craft` | Write a shell command for the sandbox |
+| `tenant-isolation-handoff` | Hand a task between tenants |
+| `verified-delivery` | Verify a delivery before claiming it |
+| `web-research-triangulation` | Cross-check a claim across sources |
+| `widget-ui-design` | Design a Telegram widget |
+
+A skill is a set of instructions. Loading one changes what the model knows, not what it is
+permitted to do.
+
+---
+
+## 5. What the tool count does not tell you
+
+Four numbers that appear elsewhere and how to read them:
+
+**96 registry tools + 4 route-only = 100 offers.** Both numbers are correct; they count different
+things. A route-only offer has no JSON schema in the registry, so it cannot be listed in a tool-call
+payload.
+
+**28 drawers, not 32.** `tools/drawer_copy.py` defines 32 drawer blocks; `set_offered` drops the ones
+whose children are all absent in this process. At commit `173fff3` all 28 survive. The number of
+drawers a user sees is therefore a function of which optional extras are installed.
+
+**19 drawers under `telegram` is not 19 tools.** Several drawers hold the same tool when the tool
+belongs to two capabilities; the registry guarantees a tool belongs to exactly one drawer.
+
+**The tier document in the product repository is stale.** It says 92 registry tools. The registry
+holds 96. Two gate tests fail because of that gap, and they are listed in
+[Limits](06-limits.md#3-the-test-suite) rather than fixed by editing the document to match the code.
+
+---
+
+## 6. What has no tool
+
+Capabilities the product does not expose, so the model cannot claim them:
+
+| Not available | Note |
+|---|---|
+| Read another chat's history through the Bot API | Impossible without a user-account session. The surface block tells the model its real reach |
+| Send a message as a user account | No tool accepts a session string; per-client sessions were removed |
+| Schedule a one-off message at an exact future time | Reminders exist; a queued send does not |
+| Create a group or channel | Telegram does not allow bots to do this |
+| Read a channel's history | Same Bot API limit |
+| Access the internet from a Free or Guard sandbox | Daytona runs with network blocked |
+| Exceed 20 MB per file download | Telegram's bot-side cap |
 
 ---
 

@@ -1,21 +1,21 @@
 # Mulai Pakai
 
-## 1. Buka bot-nya
+## 1. Buka botnya
 
-**[@cirrelbot](https://t.me/cirrelbot)** — tekan start, atau kirim `/start`.
+**[@cirrelbot](https://t.me/cirrelbot)**: ketuk start, atau kirim `/start`.
 
-Apa yang terjadi setelah itu tergantung konfigurasi deployment:
+Apa yang terjadi setelahnya tergantung konfigurasi deployment.
 
 | `CIRREL_ACCESS` | Siapa yang dilayani |
 |---|---|
-| `owner` (default) | Hanya pemilik deployment, plus id apa pun di `CIRREL_ADMIN_IDS`. Yang lain dapat satu penolakan sopan dan tidak dapat apa-apa lagi — tanpa catatan, tanpa tenant, tanpa giliran. |
-| `public` | Siapa pun. Tiap orang jadi tenant terisolasi dengan riwayat, memori dan kuota sendiri. Pemilik tetap punya tenant sendiri dan tetap satu-satunya identitas yang boleh bertanya soal sistemnya. |
+| `owner` (default) | Hanya owner deployment, plus id apa pun di `CIRREL_ADMIN_IDS`. Selain itu mendapat satu penolakan sopan dan tidak lebih: tanpa catatan, tanpa tenant, tanpa giliran |
+| `public` | Setiap pengirim. Tiap orang menjadi tenant terisolasi dengan riwayat, memori, dan kuotanya sendiri |
 
-Admin (`CIRREL_ADMIN_IDS`) dilayani di **kedua** mode, tapi admin adalah *klien*, bukan pemilik: tenant
-sendiri, tanpa akses ke data pemilik, tanpa pertanyaan sistem.
+Admin dilayani di kedua mode, tapi admin adalah client, bukan owner: tenant-nya sendiri, tanpa jalan
+ke data owner.
 
-"This bot is private: only its owner can use it." berarti mode `owner` bekerja sesuai desain, bukan
-kerusakan.
+"This bot is private: only its owner can use it" adalah mode `owner` bekerja sebagaimana dirancang,
+bukan kegagalan.
 
 ---
 
@@ -23,142 +23,152 @@ kerusakan.
 
 `/start` dan `/language` sama-sama mengirim pemilih bahasa:
 
-English · Indonesia · 中文 · 日本語 · 한국어 · Español · Deutsch · Français · **Other**
+English · Indonesia · 中文 · 日本語 · 한국어 · Español · Deutsch · Français · Other
 
-- Pilihannya disimpan **per tenant**, di `data/tenants/<tenant>/languages.json`.
-- Memilih **Other** meminta lo mengetik nama bahasanya. Teks bebas itu jadi label UI saja — tidak pernah
-  jadi instruksi untuk model.
-- Di dalam, modelnya bekerja dalam bahasa Inggris: prompt, log, hasil tool dan catatan riwayat berbahasa
-  Inggris. Dia mengikuti bahasa pesan terakhir lo untuk balasannya sendiri.
-- `/language id` (atau kode apa pun) mengganti langsung tanpa pemilih.
-- Katalognya ada di `backend/src/cirrel/i18n/locales/*.json`; `en.json` adalah baseline dan fallback.
-  Menambah bahasa cukup satu entri di `i18n/languages.py` plus satu file JSON, dan ada test yang menjaga
-  paritas key supaya locale setengah jadi tidak bisa ikut rilis.
+- Pilihan disimpan per tenant, di `data/tenants/<tenant>/languages.json`.
+- Memilih **Other** meminta Anda mengetik nama bahasa. Teks bebas itu hanya menjadi label UI. Ia
+  tidak pernah menjadi instruksi bagi model.
+- Secara internal model bekerja dalam bahasa Inggris: prompt, log, hasil tool, dan catatan riwayat
+  berbahasa Inggris. Ia memirror bahasa pesan terakhir Anda di jawabannya.
+- `/language id` berganti langsung tanpa pemilih.
+- Katalognya di `backend/src/cirrel/i18n/locales/*.json`, dengan `en.json` sebagai baseline dan
+  fallback. Menambah bahasa berarti satu entri di `i18n/languages.py` plus satu berkas JSON, dan
+  sebuah test menegakkan paritas key sehingga locale yang setengah diterjemahkan tidak bisa dikirim.
 
 ---
 
-## 3. Command
+## 3. Perintah
 
-Ini command yang didaftarkan bot ke Telegram. `/help` merender daftarnya langsung dari `getMyCommands`,
-jadi selalu cocok dengan yang benar-benar terpasang.
+Sembilan perintah terdaftar di menu Telegram bot. `/help` merender daftar itu langsung dari
+`getMyCommands`, sehingga selalu cocok dengan yang terpasang.
 
-| Command | Fungsinya |
+| Perintah | Fungsinya |
 |---|---|
-| `/start` | Membuka pemilih bahasa (atau menu onboarding saat kontak pertama) |
-| `/language` | Pemilih yang sama; `/language <kode>` mengganti langsung |
-| `/help` | Command, kemampuan rendering, kemampuan media, menu domain tool, dan core yang always-on |
-| `/mode` | Menampilkan atau mengatur mode respons |
-| `/controlmode` | Menampilkan atau mengatur mode persetujuan (`approval` atau `full_control`) |
-| `/id` | Mencetak objek chat mentah — berguna untuk support dan untuk mencari chat id |
+| `/start` | Membuka pemilih bahasa, atau menu onboarding pada kontak pertama |
+| `/language` | Pemilih yang sama. `/language <kode>` berganti langsung |
+| `/help` | Perintah, kemampuan rendering, kemampuan media, menu domain tool, inti always-on |
+| `/mode` | Menampilkan atau menyetel mode respons |
+| `/controlmode` | Menampilkan atau menyetel mode approval |
+| `/id` | Mencetak objek chat mentah, berguna untuk dukungan dan mencari chat id |
 | `/clear` | Melupakan riwayat chat ini dan mereset bahasanya |
-| `/stars` | Menampilkan total pembayaran Stars lo |
-| `/paysupport` | Mengarahkan pertanyaan pembayaran ke kontak support pemilik |
-| `/approve <id>` | Menyetujui aksi yang menunggu |
-| `/deny <id>` | Menolak aksi yang menunggu |
+| `/stars` | Menampilkan total pembayaran Stars Anda |
+| `/paysupport` | Mengarahkan pertanyaan pembayaran ke kontak dukungan |
 
-### Soal `/mode`
+Dua lagi ditangani tapi sengaja absen dari menu, karena diketik sebagai jawaban atas kartu tertentu:
 
-Hanya ada **satu** mode respons: `single`. Tiap giliran menjalankan direktif kerja yang sama, dan
-jawabannya sepanjang yang memang dibutuhkan tugasnya.
-
-Build lama punya `normal`, `uncensored`, `quick`, `deep`, `quick_uncen` dan `deep_uncen`. Nama-nama itu
-masih dikenali — dinormalisasi ke `single` saat dibaca dan saat ditulis — jadi chat yang pernah memilih
-mode sebelum konsolidasi tetap jalan tanpa migrasi. Itu **kunci alias, bukan mode yang hidup**.
-
-Nada bukan mode. Kedalaman bukan mode. Sikap attempt-first yang dulu tinggal di mode "uncensored" sekarang
-jadi bagian dari kontrak persona default.
-
-### Soal `/controlmode`
-
-Dua mode, disimpan per tenant:
-
-| Mode | Perilakunya |
+| Perintah | Fungsinya |
 |---|---|
-| `approval` (**default**) | Setiap aksi keluar yang berisiko menghentikan giliran dan mengirim kartu persetujuan ke principal. |
-| `full_control` | Penulisan pihak ketiga yang bisa dibatalkan lanjut **tanpa** kartu. Gate-nya tetap aktif: kredensial, pembayaran, pembuatan managed bot dan operasi deployment-global tetap pada keputusannya, dan setiap aksi yang lanjut ditulis ke `full_control_log` supaya lo diberi tahu setelahnya. |
+| `/approve <id>` | Menyetujui aksi yang tertunda |
+| `/deny <id>` | Menolak aksi yang tertunda |
 
-`full` diterima sebagai alias input dan dinormalisasi ke `full_control`. Nilai tersimpan yang tidak dikenal
-atau tidak terbaca dibaca sebagai `approval` — fail closed, jangan pernah fail open.
+### Tentang `/mode`
 
-**Siapa yang boleh mengubahnya:** pemilik deployment, atau id milik tenant orang itu sendiri. Anggota grup
-atau pihak ketiga di thread secretary tidak bisa mematikan gate persetujuan untuk tenant orang lain. Tenant
-chat dan grup tidak punya principal tunggal yang bisa diautentikasi, jadi mereka ditolak alih-alih ditebak.
+Ada tepat satu mode respons: `single`. Setiap giliran menjalankan direktif kerja yang sama, dan
+jawabannya sepanjang yang dibutuhkan tugas.
 
----
+Build lama punya `normal`, `uncensored`, `quick`, `deep`, `quick_uncen`, dan `deep_uncen`. Nama-nama
+itu masih terselesaikan karena dinormalisasi ke `single` saat baca dan saat tulis, sehingga chat yang
+memilih mode sebelum konsolidasi tetap berjalan tanpa migrasi. Itu kunci alias, bukan mode hidup.
 
-## 4. Ngobrol dengannya
+Nada bukan mode, dan kedalaman bukan mode. Sikap attempt-first yang dulu hidup di mode "uncensored"
+sekarang bagian dari kontrak sikap default.
 
-Tidak ada sintaks khusus. Lo kirim pesan; dia menjawab.
+### Tentang `/controlmode`
 
-Yang bisa dia lihat dalam satu giliran: 32 giliran terakhir chat ini (`DEFAULT_HISTORY_CAP`), jurnal aksi
-tersimpan berisi 40 aksi terakhir, klaim memori durable tentang lo, dan pengingat yang lo jadwalkan. Itu
-jendela konteksnya — bukan transkrip tanpa batas.
+Dua mode, disimpan per tenant.
 
-Yang bisa lo kirim:
+| Mode | Perilaku |
+|---|---|
+| `approval` (default) | Setiap aksi keluar yang berisiko menjeda giliran dan mengirim kartu ke principal |
+| `full_control` | Tulisan pihak ketiga yang bisa dibalik berjalan tanpa kartu. Lantainya tetap: kredensial, pembayaran, pembuatan managed bot, dan operasi deployment-global mempertahankan keputusannya, dan setiap aksi yang berjalan ditulis ke `full_control_log` |
 
-- **Teks** — pertanyaan, tugas, permintaan mengubah sesuatu di chat.
-- **Foto** — dia bisa melihatnya. Foto sampai 6 MB; file yang lebih besar ditolak, bukan dipotong diam-diam.
-- **Voice note** — sampai 12 MB, ditranskrip lalu dijawab.
-- **PDF** — sampai 20 MB, teksnya diekstrak lalu dijawab. Batas 20 MB itu batas unduh bot dari Telegram
-  sendiri, bukan angka sembarangan.
-- **Album** — sampai 10 foto; dia menunggu 1,2 detik untuk sisa grupnya supaya menjawab sekali, bukan
-  sepuluh kali.
+`full` diterima sebagai alias masukan dan dinormalisasi ke `full_control`. Nilai tersimpan yang tidak
+dikenal atau tidak terbaca dibaca sebagai `approval`, sehingga arah kegagalannya tertutup.
 
-Selagi bekerja, lo melihat **draft langsung** yang terisi bertahap, dengan tombol **Stop** bawaan. Stop
-mengakhiri generasinya dan mengirim pesan "stopped" eksplisit, bukan meninggalkan stream setengah jadi.
+**Siapa yang boleh mengubahnya:** owner deployment, atau id milik tenant orang itu sendiri. Anggota
+grup tidak bisa melumpuhkan gerbang approval untuk tenant orang lain. Tenant chat dan grup tidak punya
+satu principal yang bisa diautentikasi, jadi mereka ditolak alih-alih ditebak.
 
----
-
-## 5. Persetujuan
-
-Saat sebuah aksi butuh izin, gilirannya **berhenti**. Dia tidak lanjut di latar belakang, dan tidak diam-diam
-melewati aksinya.
-
-Lo dapat kartu yang menjelaskan apa yang mau dia lakukan, dengan tombol **Setujui** dan **Tolak**.
-`/approve <id>` dan `/deny <id>` melakukan hal yang sama.
-
-Tiga sifat alur persetujuannya:
-
-1. **Panggilan yang persis itu ditahan, bukan diundi ulang.** Saat disetujui, tool call yang tersimpan
-   dijalankan apa adanya. Model tidak dapat percobaan kedua untuk memutuskan maksudnya.
-2. **Sekali pakai.** Sebuah checkpoint hanya bisa diputuskan sekali. Ketukan kedua tidak bisa
-   mengeksekusinya dua kali.
-3. **Ada kedaluwarsanya.** Kartu yang tidak dijawab lebih dari 24 jam ditandai `STALLED` oleh sweep, dan
-   aksi yang stalled tidak pernah bisa dilanjutkan.
-
-`ASK_TIMEOUT` untuk tombol interaktif adalah **90 detik**. Tombol yang menyandera satu worker thread selama
-empat menit lebih buruk daripada tombol yang kedaluwarsa dan membiarkan gilirannya lanjut.
+`full_control` punya celah yang diketahui: eksekusi shell dan berkas terklasifikasi auto di kedua mode,
+tanpa kartu. Itu didaftarkan di [Batas](06-batas.md).
 
 ---
 
-## 6. Coba apa dulu
+## 4. Berbicara dengannya
 
-Urutan pendek yang menyentuh permukaan utamanya:
+Tidak ada sintaks khusus. Anda mengirim pesan dan ia menjawab.
 
-1. `/start` → pilih bahasa.
-2. Tanya sesuatu yang butuh fakta terkini: *"harga X sekarang berapa"* — perhatikan dia memakai tool web.
-3. Kirim foto dan tanya isinya apa.
-4. Minta dia *"ingatkan gue besok jam 9 buat kirim invoice"* — itu pengingat terjadwal, bukan catatan
-   untuk dirinya sendiri.
-5. Minta dia melakukan sesuatu di chat lain — itu menghasilkan kartu persetujuan, bukan aksi.
-6. Kirim `/controlmode` untuk melihat lo sedang di mode mana sebelum mengubahnya.
+Yang dilihatnya dalam satu giliran: 32 giliran terakhir chat ini, jurnal 40 aksi terakhir yang
+tersimpan, klaim memori durable tentang Anda, dan pengingat apa pun yang Anda jadwalkan. Itulah
+seluruh konteksnya; transkripnya tidak tak terbatas.
 
-Kalau salah satu berperilaku beda dari deskripsi ini, itu bug yang layak dilaporkan.
+| Anda mengirim | Ia melakukan |
+|---|---|
+| Teks | Menjawab, atau bertindak |
+| Foto sampai 6 MB | Melihatnya. Berkas lebih besar ditolak, bukan dipotong diam-diam |
+| Voice note sampai 12 MB | Mentranskripsi, lalu menjawab |
+| PDF sampai 20 MB | Mengekstrak teks, lalu menjawab. Cap-nya batas unduhan sisi bot Telegram |
+| Album sampai 10 foto | Menunggu 1,2 detik untuk sisa grupnya, lalu menjawab sekali |
 
----
-
-## 7. Kalau lo yang menjalankan deployment-nya
-
-Deployment bukan urusan pengguna, tapi dua fakta tetap penting:
-
-- Bot dan Mini App adalah **dua proses terpisah** di satu VPS: `cirrel-bot.service` (long-poll Telegram) dan
-  `cirrel-ops.service` (server HTTP di `127.0.0.1:8787`). Caddy hanya mengekspos `/miniapp`,
-  `/miniapp.html` dan `/api/webapp/*` — konsol ops tidak pernah terjangkau dari luar.
-- Storage-nya **PostgreSQL saja**. Tidak ada pemilih backend; boot yang masih menyebut backend lain
-  ditolak, bukan diturunkan diam-diam.
-
-Langkah deployment lengkap ada di repo produk (`deploy/DEPLOY.md`) dan di luar cakupan halaman ini.
+Selama bekerja Anda melihat draft langsung yang terisi bertahap, dengan tombol **Stop** bawaan. Stop
+mengakhiri generasi dan mengirim pesan "stopped" eksplisit alih-alih meninggalkan stream setengah
+jadi.
 
 ---
 
-Lanjut: [Fitur](03-fitur.md) — apa yang ada, dengan status per fitur.
+## 5. Approval
+
+Saat sebuah aksi butuh izin, giliran berhenti. Ia tidak berlanjut di latar belakang, dan ia tidak
+diam-diam melewati aksinya.
+
+Anda mendapat kartu yang menjelaskan apa yang ingin dilakukannya, dengan tombol **Approve** dan
+**Deny**. `/approve <id>` dan `/deny <id>` melakukan hal yang sama.
+
+Tiga sifat alur approval:
+
+**Panggilan persisnya ditahan.** Saat disetujui, panggilan tool yang tersimpan berjalan apa adanya.
+Model tidak mendapat percobaan kedua untuk memutuskan maksudnya.
+
+**Sekali pakai.** Sebuah checkpoint hanya bisa diputuskan sekali. Ketukan kedua tidak bisa
+menjalankannya dua kali.
+
+**Ia kedaluwarsa.** Kartu tak terjawab lebih dari 24 jam ditandai `STALLED` oleh sapuan, dan aksi
+yang stalled tidak pernah bisa dilanjutkan. Tombol interaktif timeout pada 90 detik.
+
+Apa yang tidak dicakup gerbang ini perlu diketahui sebelum Anda bergantung padanya. Eksekusi shell
+dan berkas berjalan tanpa kartu di kedua mode. Itu defect, dan didokumentasikan di [Batas](06-batas.md).
+
+---
+
+## 6. Yang perlu dicoba lebih dulu
+
+Urutan singkat yang menguji permukaan utamanya:
+
+1. `/start`, lalu pilih bahasa Anda.
+2. Tanyakan sesuatu yang butuh fakta terkini, dan perhatikan ia meraih tool web.
+3. Kirim foto dan tanyakan isinya.
+4. Minta ia mengingatkan Anda besok jam sembilan. Itu membuat pengingat terjadwal yang akan menyala
+   sendiri.
+5. Minta ia melakukan sesuatu di chat lain. Itu menghasilkan kartu approval dan menunggu.
+6. Kirim `/controlmode` untuk melihat mode mana yang Anda pakai sebelum mengubahnya.
+
+Bila salah satu berperilaku berbeda dari uraian ini, itu bug yang layak dilaporkan.
+
+---
+
+## 7. Bila Anda menjalankan deployment
+
+Dua fakta penting bahkan untuk pengguna yang tidak pernah menyentuh server.
+
+Bot dan Mini App adalah dua proses terpisah di satu VPS: `cirrel-bot.service` untuk long poll Telegram,
+dan `cirrel-ops.service` untuk server HTTP di `127.0.0.1:8787`. Caddy hanya mengekspos `/miniapp`,
+`/miniapp.html`, `/api/webapp/*`, dan `/api/skills/*`. Ops console tidak pernah terjangkau dari luar.
+
+Penyimpanan hanya PostgreSQL. Tidak ada selektor backend; boot yang masih menyebut backend lain
+ditolak alih-alih diturunkan diam-diam.
+
+Langkah deployment lengkap ada di repo produk pada `deploy/DEPLOY.md` dan di luar cakupan halaman ini.
+
+---
+
+Lanjut: [Fitur](03-fitur.md).

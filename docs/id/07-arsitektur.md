@@ -1,201 +1,189 @@
 # Arsitektur
 
-Cara Cirrel dibangun, dan kenapa sebuah perilakunya jadi seperti itu.
+Cirrel menjalankan satu inti agent di belakang adapter Telegram, di satu VPS, terhadap satu database
+PostgreSQL.
 
 ---
 
-## 1. Dua jalur, sengaja dibedakan
+## 1. Dua jalur yang sengaja dibedakan
 
 ```
-jalur bot       transport/telegram/bridge.py → agent/loop.py → agent/dispatch.py
-jalur non-bot   runtime.py → pipeline/message.py → turn.py → actions.py → recovery.py
+jalur bot      transport/telegram/bridge.py → agent/loop.py → agent/dispatch.py
+jalur non-bot  runtime.py → pipeline/message.py → turn.py → actions.py → recovery.py
 ```
 
-Keduanya berbagi `contracts/`, `policy/`, `guardrails/`, `audit/`, `storage/` dan `providers/`. Jalur bot
-melayani Telegram; jalur non-bot melayani demo, CLI dan konsol ops.
+Jalur bot melayani Telegram. Jalur non-bot melayani demo, CLI, dan ops console. Keduanya berbagi
+`contracts/`, `policy/`, `guardrails/`, `audit/`, `storage/`, dan `providers/`, dan keduanya tidak
+berbagi kode tahapan satu sama lain.
 
-Keduanya dipisahkan dengan sengaja. `pipeline/` tidak boleh mengimpor `agent/`, dan `agent/` tidak boleh
-mengimpor `transport/`. Itu yang membuat core-nya bisa diuji tanpa koneksi Telegram, dan yang akan membuat
-adapter Discord atau web jadi satu folder baru alih-alih satu penulisan ulang.
+Pemisahan itu ditegakkan, bukan diasumsikan: `pipeline/` tidak boleh mengimpor `agent/`, dan `agent/`
+tidak boleh mengimpor `transport/`. Intinya karena itu bisa diuji tanpa koneksi Telegram, dan
+platform kedua akan menjadi folder baru alih-alih penulisan ulang.
+
+**Dua gerbang itu bukan fungsi yang sama.** Jalur bot memanggil
+`guardrails/control_gate.py::classify_tool_call`, yang tidak menerima masukan LLM sama sekali: ia
+mengklasifikasikan nama tool dan argumennya terhadap fakta mesin. Jalur CLI memanggil
+`policy/delegation.py::decide`, yang menggabungkan saran risiko model dengan `worst()`. Dokumentasi
+lama yang menggambarkan satu gerbang bersama itu keliru.
 
 ---
 
-## 2. Arah dependensi ditegakkan oleh test
+## 2. Jalur bot, dihitung
 
-```
-contracts, config, text, paths.py          ← daun, tidak mengimpor ke atas
-        ↑
-policy, guardrails, audit, storage, credentials, logs
-        ↑
-providers, render
-        ↑
-tools
-        ↑
-agent   ──✗──>  transport     (core TIDAK BOLEH mengimpor adapter)
-        ↑
-transport
-```
+Dua belas tahap, satu per titik di mana pesan bisa dijatuhkan, diubah, atau diteruskan.
 
-`tests/unit/repo/test_import_boundaries.py` menolak `agent → transport` dan `tools → transport`. Kalau
-sebuah platform baru menuntut perubahan di dalam `agent/`, berarti layering-nya bocor dan itu diperlakukan
-sebagai defect, bukan sebagai refactor.
+| # | Tahap | Pemilik |
+|---|---|---|
+| 1 | Ambil long-poll | `transport/telegram/polling.py::poll_forever` → `bot_api.py::get_updates` |
+| 2 | Routing, scope tenant, dedupe update-id | `updates.py::handle_update` → `inbound_guard.py::claim_update_id` |
+| 3 | Dedupe self-echo dan lintas jalur, allowlist, jurnal | `own_output.py::_admit` → `bridge.py::handle_message` |
+| 4 | Ingest lampiran | `attachment_ingest.py::_absorb_attachment` |
+| 5 | Fakta giliran, admission, spawn worker | `bridge.py::begin_tool_turn` → `turn_admission.py::admit_turn` |
+| 6 | Resolve surface dan tenant, serialisasi per chat | `generation_workers.py::process_generation` → `tenancy.py::resolve_turn` |
+| 7 | Kuota per giliran dan killswitch | `turn_admission.py::admit_turn` |
+| 8 | Penyemaian pesan | `loop.py::seed_messages` |
+| 9 | Admission per panggilan model | `loop.py::_claim_model_call` → `credit_quota.py::chat_turn_admission` |
+| 10 | Panggilan model, failover, gerbang delta | `providers/chain.py::complete_with_tools` |
+| 11 | Gerbang tool, lalu dispatch atau jeda | `guardrails/dispatcher.py::execute` → `classify_tool_call` → `agent/dispatch.py` |
+| 12 | Finalisasi, transkrip, echo, ledger | `reply.py::TelegramReplySurface.finalize` → `own_output.py::_remember_outbound` |
 
-Gate kedua, `test_repo_structure_gates.py`, menegakkan ukuran modul: ≤700 baris bersih, 700–1000 peringatan,
-1000–1300 butuh alasan tercatat, >1300 ditolak. Itu sebabnya codebase-nya punya banyak modul kecil alih-alih
-beberapa modul besar — itu aturan, bukan preferensi.
+Jalur CLI mendeklarasikan sembilan nama tahap dan membuat enam panggilan pemilik. Keduanya deskripsi
+yang benar untuk jalur yang berbeda.
 
 ---
 
-## 3. Pipeline sembilan tahap
+## 3. Gerbangnya
 
-Setiap pesan di jalur non-bot melewati tahap-tahap ini. Jalur bot menjalankan gagasan yang sama lewat
-`AgentLoop` plus action gate, dengan tahapnya diekspresikan sebagai langkah tool call.
-
-| # | Tahap | Artefak | Siapa yang memutuskan |
-|---|---|---|---|
-| 1 | Terima | `message` (diduplikasi) | kode |
-| 2 | Pahami | `intent` | model |
-| 3 | **Pre-gate** | blocklist, rate limit, preset, cek kirim-ke-diri-sendiri | **kode** |
-| 4 | Kumpulkan bukti | `evidence` | model + tool |
-| 5 | Rencana | `plan` | model |
-| 6 | **Action gate** | `auto` / `approval` / `deny` | **kode** |
-| 7 | Bertindak | kartu persetujuan, rehearsal, atau niat outbox | kode |
-| 8 | Verifikasi | `receipt` (`message_id`, `verified`) | kode |
-| 9 | Lapor | state thread, komitmen terbuka, audit `run_complete` | kode |
-
-Tahap 3 adalah pre-gate murah sebelum panggilan model mana pun: dia menghentikan noise yang jelas tanpa
-membayar satu giliran model. Tahap 6 adalah gate sesungguhnya, dan dia **satu-satunya** tempat keputusan
-`auto` / `approval` / `deny` lahir. Tidak ada jalur kode kedua yang juga bisa memutuskan mengirim sesuatu.
-
-### Kenapa gate-nya kode, bukan prompt
-
-Karena prompt bisa didebat. Prompt injection justru, tepatnya, adalah upaya mendebatnya.
-
-Gate-nya mengklasifikasikan **tool call-nya sendiri** — fakta mesin — memakai enum yang sama dengan bagian
-lain sistemnya (`ControlMode`, `Decision`, `ActionClass`). Dan opini model hanya bisa membuatnya lebih ketat:
+Gerbang menjawab satu pertanyaan: apakah panggilan tool ini berjalan sekarang, atau menunggu manusia?
 
 ```
-final = worst(rule_based_decision, llm_suggested_decision)
+auto       read-only, atau bisa dibalik dan sempit
+approval   tidak bisa dibalik, atau menjangkau chat lain
+deny       elevated, dan pemanggil bukan privileged
 ```
 
-Model yang sudah diyakinkan bahwa sebuah aksi aman tidak bisa menurunkan keputusan gate-nya. Dia hanya bisa
-menaikkannya. Sifat itu bisa diuji sebagai tabel kebenaran tanpa memanggil model sama sekali, itu sebabnya
-policy engine-nya punya test tabel kebenaran alih-alih test integrasi.
+Tiga sifat membuatnya bisa dipercaya.
+
+**Ia mengklasifikasikan panggilan, bukan prosanya.** Masukannya adalah nama tool dan argumennya.
+Prompt injection bisa memengaruhi apa yang ingin dilakukan model; ia tidak bisa mengubah nama tool
+mana yang tiba di gerbang.
+
+**Tidak dikenal berarti jeda.** Nama tool yang tidak bisa diklasifikasikan tidak dianggap aman:
+
+```python
+["unknown tool: not classifiable, pausing"]
+```
+
+**Di mana model dilibatkan, ia hanya bisa menaikkan.** Di jalur CLI:
+
+```python
+merged = worst(rule_based_decision, llm_suggested_decision)
+```
+
+`worst()` mengembalikan yang lebih ketat dari keduanya. Tidak ada penugasan di mana pun yang
+menurunkan keputusan dari saran model, dan itulah sebabnya policy engine bisa diuji sebagai tabel
+kebenaran tanpa melibatkan model.
 
 ---
 
-## 4. Enam surface
+## 4. Rantai audit
 
-Sebelum tiap giliran, agent-nya diberi tahu **dia sedang di surface mana**. Ini ada karena build sebelumnya
-memberi tahu klien "gue nggak bisa lihat chat lain" di Secretary Mode, padahal tool-nya nyatanya tersedia —
-penolakan palsu yang disebabkan prompt-nya tidak tahu konteksnya sendiri.
+Propertinya: tidak ada aksi tanpa jejak, dan tidak ada jejak yang bisa diedit.
 
-Pemiliknya: `transport/telegram/surface.py`. Ditegakkan oleh
-`prompt/invariants.py::validate_surface_directive()` plus test.
-
-| Surface | Kapan | Balasan ditulis sebagai | Riwayat lain terjangkau |
-|---|---|---|---|
-| `owner_dm` | DM dengan `CIRREL_OWNER_ID` | bot | hanya kalau ada session akun pengguna |
-| `client_dm` | DM dengan siapa pun selain itu | bot | hanya kalau ada session akun pengguna |
-| `secretary` | Chat Automation / lane business | **akun yang terhubung** | ya, saat ada session |
-| `group` | grup atau supergrup | bot | tidak |
-| `channel` | channel tempat bot jadi admin | bot | tidak |
-| `inline` | inline query | bot, hasilnya ditempel di tempat lain | tidak |
-
-Prioritas resolusinya: `inline` > `secretary` > tipe chat > owner/client. Inline menang karena jawabannya
-*tidak* ditulis ke chat yang bertanya. Secretary menang karena pengirimnya akun yang terhubung, bukan bot.
-
-Blok `[SURFACE]` diletakkan **sebelum** skill dan pin bahasa di system prompt, jadi pin bahasanya tetap jadi
-instruksi terakhir (recency). Surface adalah fakta, bukan aturan yang bisa dibatalkan pesan pengguna
-berikutnya.
-
-Tiga bug yang jejaknya kembali ke tidak adanya model ini: penolakan palsu, gelembung bersarang (pesan Chat
-Automation dijawab dua kali — sekali sebagai bot, sekali sebagai akun yang terhubung), dan kebocoran lintas
-surface (materi grup muncul di tempat yang seharusnya tidak).
-
----
-
-## 5. Storage: PostgreSQL, satu backend
-
-**PostgreSQL satu-satunya backend.** Tidak ada pemilihnya.
-
-- `store_conn.require_postgres_environment()` **menolak boot** deployment yang environment-nya masih menyebut
-  backend lain. Dia tidak menurunkan diam-diam.
-- Tiap store membuka schema PostgreSQL-nya sendiri lewat `store_conn.open_store()`.
-- Nama file `*.sqlite3` yang masih ada di kodenya adalah **kunci schema historis**, bukan file di disk.
-  Mengganti namanya akan membuka schema baru yang kosong dan membuat data lama jadi yatim, jadi mereka
-  dibiarkan.
-
-| Domain | Tabel |
+| Lapisan | Mekanisme |
 |---|---|
-| Multi-tenant | `tenants`, `tenant_binds`, `entitlement_state`, `credit_ledger`, `credit_balance`, `usage_daily`, `guard_state`, `captcha_pending`, `moderation_log`, `tenant_prompt_overrides` |
-| Pipeline | `profiles`, `actions`, `approvals`, `runs`, `rate_events` |
-| Audit | rantai append-only dengan `prev_hash` per baris |
-| Korpus RAG | `documents`, `document_chunks`, `ingest_jobs`, `rag_queries`, `document_chunks_fts` |
-| Operasional kecil | `delivery_outbox`, `runtime_events`, `turn_checkpoints`, `webhook_queue`, `stars_payments`, `grant_outbox`, `webapp_replay` |
-| Fitur | `dump_pool`, `dump_jobs`, `broadcast_rules`, `automation_rules`, `automation_runs`, `free_pass_claims`, `tenant_settings`, `full_control_log` |
+| Tabel append-only | Trigger PostgreSQL menolak `UPDATE` dan `DELETE` dan melempar pada keduanya |
+| Rantai hash | Setiap baris menyimpan `prev_hash`; digest-nya `sha256(prev_hash + canonical(body))` |
+| Root di luar database | Root rantai ditulis ke berkas, sehingga penulisan ulang seluruh tabel tetap terdeteksi |
+| Append atomik | `BEGIN IMMEDIATE` ditulis ulang menjadi `pg_advisory_xact_lock` per schema, sehingga dua proses tidak bisa bercabang rantai |
 
-Secret **tidak** ada di database. Mereka tinggal di `.env` / environment proses di VPS dan dirujuk lewat
-namanya.
+Lapisan keempat adalah yang paling mudah salah. Membaca `prev_hash` dan menyisipkan baris baru terjadi
+di dalam satu transaksi yang memegang advisory lock, sehingga penulis bersamaan menunggu alih-alih
+membaca kepala yang basi.
 
-### Row-level security: baru sebagian
+**Lapisan pengiriman root bersifat manual.** `ship_root` dan `verify_shipped_roots` tidak punya
+pemanggil produksi; keduanya berjalan dari `run.py audit` dan dari demo. Tidak ada timer systemd yang
+mengirim root sesuai jadwal. Mekanismenya ada dan teruji; otomatisasinya tidak.
 
-- **Korpus RAG sudah dipagari**: `storage/rag_rls.py::ensure_rag_rls` jalan di tiap boot, idempoten, ENABLE +
-  FORCE RLS dengan policy `tenant_id = current_setting('cirrel.tenant_id', true)`. GUC yang tidak diset
-  mengembalikan NULL, yang cocok dengan nol baris — fail closed.
-- **18 tabel tenant lainnya belum dipagari di produksi.** `storage/pg_rls.py` dan `deploy/pg/rls.sql` sudah
-  digenerate dan siap; yang kurang adalah mengikat GUC per transaksi di `tenant_conn`. Menerapkan policy-nya
-  sebelum wiring itu akan menyebabkan outage.
+---
 
-Itu item terbuka **B-009** di backlog produk.
+## 5. Penyimpanan
+
+PostgreSQL adalah satu-satunya backend, dan tidak ada selektor.
+`store_conn.require_postgres_environment()` menolak boot deployment yang environment-nya masih
+menyebut backend lain.
+
+47 tabel dibuat oleh kode produk, dalam tiga kelompok:
+
+| Kelompok | Tabel |
+|---|---|
+| Tenant-scoped, berpagar RLS | `entitlement_state`, `credit_ledger`, `credit_balance`, `usage_daily`, `guard_state`, `captcha_pending`, `moderation_log`, `dump_jobs`, `broadcast_rules`, `automation_rules`, `automation_runs`, `tenant_prompt_overrides`, `memory_claims`, `memory_banks`, `proactive_handoffs`, `free_pass_claims` |
+| Korpus RAG, berpagar saat runtime | `documents`, `document_chunks`, `ingest_jobs`, `rag_queries`, `document_chunks_fts` |
+| Inti berbasis profile | `profiles`, `actions`, `approvals`, `messages`, `contacts`, `blocklist`, `thread_state`, `open_commitments`, `runs`, `rate_events` |
+| Operasional | `turn_checkpoints`, `delivery_outbox`, `runtime_events`, `tenant_settings`, `full_control_log`, `captcha_cooldown`, `dump_pool`, `audit`, `webhook_queue`, `stars_payments`, `grant_outbox`, `chat_assets`, `locker_files`, `locker_links`, `settings`, `tenants`, `tenant_binds` |
+
+### Row-level security
+
+Dua pagar, keduanya dipasang otomatis saat boot:
+
+- **Tabel tenant:** `storage/tenant_rls.py::ensure_tenant_rls` menjalankan `ENABLE` + `FORCE` + satu
+  policy per tabel, idempoten. `storage/pg_backend.py::sync_scope_tenant` mengikat GUC
+  `cirrel.tenant_id` dari scope giliran pada setiap statement.
+- **Tabel RAG:** `storage/rag_rls.py::ensure_rag_rls`, bentuk yang sama, dipanggil saat store dibuka.
+
+GUC yang tidak tersetel mengembalikan `NULL`, yang cocok dengan nol baris. Itu fail-closed secara
+konstruksi.
+
+`tenants` dan `tenant_binds` sengaja berada di luar pagar: routing tenant harus terbaca sebelum tenant
+diketahui. Setiap tabel tak berpagar lainnya di atas dilindungi oleh klausa `WHERE` di kode aplikasi,
+bukan oleh database. Itu perbedaan nyata dan dinyatakan, bukan disiratkan.
+
+Secret tidak ada di database. Ia hidup di `.env` atau environment proses dan dirujuk berdasarkan nama.
 
 ---
 
 ## 6. Rantai model
 
 ```
-CIRREL_PROVIDER=fallback-chain
-  step 1  codebuddy/hy4flash-free          reasoning_effort=high   64k output
-  step 2  codebuddy/deepseek-v4.1-flash    reasoning_effort=low   128k output
+langkah 1  codebuddy/hy4flash-free          reasoning_effort=high
+langkah 2  codebuddy/deepseek-v4.1-flash    reasoning_effort=low
 ```
 
-Pemilik rantainya: `providers/chain_config.py`. Kedua langkah memakai base URL gateway yang **sama** dan
-client key yang **sama**; router yang me-resolve prefix vendor-nya. Tidak ada endpoint vendor dan tidak ada
-kredensial vendor di dalam Cirrel.
+Pemilik: `providers/chain_config.py`. Kedua langkah memakai base URL gateway dan client key yang
+sama; gateway yang menyelesaikan prefix vendor. Tidak ada endpoint vendor dan tidak ada kredensial
+vendor di dalam Cirrel.
 
-Failover hanya terjadi pada kegagalan **transien**: 408, 409, 425, 429, 5xx, timeout, connection reset.
-400/401/403/404 tidak pernah memicu ganti model, karena request buruk atau kredensial buruk akan ditolak
-sama oleh semua model — berganti hanya akan menyembunyikan penyebabnya.
+Failover hanya menyala pada kegagalan transien: HTTP 408, 409, 425, 429, 5xx, timeout, koneksi
+terputus. 400, 401, 403, atau 404 tidak pernah berganti model, karena request atau kredensial yang
+salah akan ditolak sama oleh model mana pun, dan berganti model hanya akan menyembunyikan penyebabnya.
 
-Kenapa Hy4 Flash di depan: dia menjawab tool call dengan nama tool yang persis dan objek argumen yang
-terbentuk rapi, diukur lewat gateway. DeepSeek V4.1 Flash lebih cepat tapi teramati, di bawah skema dua
-tool, menggabungkan nama tool di 3 dari 4 probe. Dengan skema always-on Cirrel yang sebenarnya dia berperilaku
-benar di 2 dari 2 probe, tapi risikonya nyata, jadi dia di posisi kedua. Sebagai fallback, panggilan cacat
-berbiaya satu langkah yang ditolak; sebagai kepala dia akan membebani jalur yang paling sering dilewati.
+Dua penjaga tambahan: circuit breaker melewati langkah yang tidak menerima request, dan setelah satu
+delta terkirim ke pengguna, rantai tidak failover sama sekali. Melanjutkan di model lain di tengah
+stream akan menghasilkan dua suara dalam satu jawaban.
 
-Tanpa kredensial, sistemnya jatuh ke `LocalBrain` — deterministik, tanpa jaringan — dan mencatat fakta itu di
-jejak audit. Tidak ada jalur diam-diam ke model lain.
+Tanpa kredensial, sistem jatuh ke `LocalBrain`, yang deterministik dan tidak melakukan panggilan
+jaringan, dan mencatat pilihan itu di rantai audit. Tidak ada jalur diam-diam ke model lain.
 
-Semua kapabilitas (gambar, edit gambar, TTS, ASR, OCR, embedding, rerank) lewat gateway yang sama dengan key
-yang sama. Knob embedding dan rerank sengaja netral provider: hanya *nilainya* yang menyebut vendor, jadi
-ganti provider adalah perubahan env.
+Semua kemampuan — gambar, edit gambar, TTS, ASR, OCR, embeddings, rerank — lewat gateway yang sama
+dengan key yang sama. Knob embedding dan rerank sengaja provider-netral: hanya nilainya yang menyebut
+vendor, sehingga berganti provider adalah perubahan environment, bukan perubahan kode.
 
 ---
 
-## 7. Apa yang jalan di mana
+## 7. Deployment
 
 ```
                         internet
                            │
                      ┌─────▼─────┐
                      │   Caddy   │  TLS, hanya /miniapp, /miniapp.html,
-                     └─────┬─────┘  /api/webapp/*, webhook + health opsional
+                     └─────┬─────┘  /api/webapp/*, /api/skills/*, health
               ┌────────────┴────────────┐
               │                         │
     ┌─────────▼─────────┐    ┌──────────▼──────────┐
     │ cirrel-ops.service│    │  cirrel-bot.service │
-    │ HTTP 127.0.0.1:8787│    │  long-poll Telegram │
-    │ Mini App + konsol │    │  agent loop         │
+    │ HTTP 127.0.0.1:8787│    │  Telegram long-poll │
+    │ Mini App + console │    │  agent loop         │
     └─────────┬─────────┘    └──────────┬──────────┘
               └────────────┬────────────┘
                     ┌──────▼──────┐
@@ -203,53 +191,54 @@ ganti provider adalah perubahan env.
                     └─────────────┘
 ```
 
-Dua service systemd di satu VPS:
-
-| Unit | Perannya |
+| Unit | Peran |
 |---|---|
-| `cirrel-bot.service` | Long-poll Telegram, agent loop, eksekusi tool |
-| `cirrel-ops.service` | Server HTTP Mini App + konsol ops, terikat ke `127.0.0.1:8787` |
+| `cirrel-bot.service` | Telegram long-poll, agent loop, eksekusi tool |
+| `cirrel-ops.service` | Mini App dan ops console, terikat ke `127.0.0.1:8787` |
 
-Caddy hanya mengekspos `/miniapp`, `/miniapp.html`, `/api/webapp/*`, dan opsional `/api/telegram/webhook`
-dan `/api/health`. Path lain mengembalikan 404, jadi konsol ops tidak pernah terjangkau dari luar.
+Mode pengiriman default adalah long polling, yang berarti tidak ada port masuk sama sekali. Mode
+webhook ada dan fail-closed: `mode=webhook` tanpa `CIRREL_WEBHOOK_SECRET` tetap memakai long polling,
+dan route ingest menjawab 401 untuk setiap POST.
 
-Mode pengiriman default-nya **long polling**, yang berarti tidak ada port masuk sama sekali. Mode webhook ada
-dan **fail-closed**: `mode=webhook` tanpa `CIRREL_WEBHOOK_SECRET` tetap long-poll, dan route ingest-nya
-menjawab 401 untuk setiap POST.
+Kedua proses membaca dan menulis baris yang sama, itulah sebabnya paket yang dibeli di Mini App
+langsung terlihat di bot. Sebelum konsolidasi keduanya membaca database berbeda, yang merupakan bug
+terlihat pengguna.
 
-Kedua proses membaca dan menulis baris PostgreSQL yang **sama**, itu sebabnya paket yang dibeli di Mini App
-langsung muncul di bot. Sebelum konsolidasi keduanya membaca database berbeda, dan itu bug yang kelihatan
-pengguna.
+Ada satu host dan tanpa replika. Deploy me-restart service bot; long poll menyambung ulang.
 
 ---
 
-## 8. Jejak audit
+## 8. Sistem tool
 
-Properti yang dijaga: **tidak ada aksi tanpa jejak, dan tidak ada jejak yang bisa diedit.**
+96 tool terdaftar. Empat lagi ditawarkan sebagai route tanpa schema registry:
+`interaction_ask_user`, `media_generate_image`, `media_speak_aloud`, `tool_open_group`.
 
-| Mekanisme | Efeknya |
-|---|---|
-| Tabel append-only | Trigger database menolak UPDATE dan DELETE |
-| Hash chain | Tiap baris menyimpan `prev_hash`; mengedit baris mana pun memutus rantainya |
-| Akar ditulis di luar DB | Menulis ulang seluruh tabel pun tetap bisa dideteksi |
-| Advisory lock per transaksi | Dua proses tidak bisa memecah rantainya diam-diam |
+Tool dikelompokkan ke **28 laci** di **6 domain** — `telegram`, `web`, `retrieval`, `memory`,
+`account`, `execution`. Dua belas tool selalu tersedia; sisanya dijangkau dengan membuka laci, yang
+mengaktifkan paling banyak lima tool konkret untuk panggilan berikutnya.
 
-Ringkasan yang dibaca pemiliknya setelah seminggu pergi diturunkan dari catatan yang tidak bisa ditulis ulang
-oleh model yang bertindak.
+Taksonomi laci didefinisikan di `tools/drawer_copy.py` dan dibangun ulang saat import oleh
+`tools/groups.py::set_offered`, yang membuang laci yang semua anaknya tidak tersedia di proses ini.
+Laci yang tidak akan menawarkan apa pun tidak ditawarkan sama sekali.
+
+Dua properti diasersikan saat import: setiap tool terdaftar menjadi milik tepat satu laci atau set
+always-on (`assert_registry_is_complete`), dan dokumen tier di repo produk punya baris untuk setiap
+tool terdaftar. Asersi kedua saat ini gagal, karena dokumen itu menyebut 92 tool dan registry berisi
+96 — lihat [Batas](06-batas.md).
 
 ---
 
 ## 9. Keputusan desain
 
-| Keputusan | Alasannya |
+| Keputusan | Alasan |
 |---|---|
-| Paketnya bernama `agent/`, adapter di `transport/` | Namanya menyatakan perannya, bukan satu platform |
-| Client LLM bernama `providers/` | Isinya router, client HTTP dan registry — bukan "otak" abstrak |
+| Paket bernama `agent/`, adapter di `transport/` | Nama menyatakan peran, bukan satu platform |
+| Client LLM bernama `providers/` | Isinya router, client HTTP, dan registry, bukan "brain" abstrak |
 | `render/` di akar paket | Pustaka format murni, bukan milik Telegram |
-| Satu sink log | `app.log` dirotasi + stream mesin `events.jsonl`. Tidak ada file log ad-hoc |
-| Nol dependensi wajib | VPS 1 GB menjalankan `python run.py` tanpa pip install. Paket pihak ketiga opsional dan diimpor lazy oleh tool yang membutuhkannya |
-| Nama tool `<namespace>_<action>` | `telegram_forward_message`, `web_fetch`. Namespace-nya dipesan sebelum adapter-nya ada, jadi `discord_*` tidak akan bertabrakan |
-| String runtime dan identifier berbahasa Inggris | Ditegakkan oleh `tests/unit/repo/test_language_policy.py`. Dokumen untuk pemilik boleh berbahasa Indonesia |
+| Satu sink log | `app.log` berotasi plus stream mesin `events.jsonl`. Tidak ada berkas log ad-hoc |
+| Nol dependency wajib | VPS 1 GB menjalankan `python run.py` tanpa `pip install`. Paket pihak ketiga opsional dan diimpor lazy |
+| Nama tool `<namespace>_<action>` | `telegram_forward_message`, `web_fetch`. Namespace direservasi sebelum adapter ada, sehingga `discord_*` tidak akan bertabrakan |
+| String runtime dan identifier berbahasa Inggris | Ditegakkan `tests/unit/repo/test_language_policy.py` |
 
 ---
 
@@ -257,12 +246,12 @@ oleh model yang bertindak.
 
 | Komponen | Status |
 |---|---|
-| Adapter web | Kontraknya siap di `agent/ports.py`, implementasinya belum ditulis |
-| Adapter Discord | Namespace `discord_` dipesan di `tools/_names.py`, belum diimplementasikan |
-| WhatsApp / Instagram | Belum diputuskan antara API resmi dan tidak resmi. Risetnya ditunda per platform |
-| Layanan vektor terpisah | Sengaja tidak dibangun. pgvector menutup kebutuhan terukur |
-| Sidecar Telethon | Butuh proses terpisah dan socket sempit, bukan satu proses dengan pemanggil model |
-| Billing bulanan | Fase 2. Belum ada SKU |
+| Adapter web | Kontrak siap di `agent/ports.py`, belum diimplementasikan |
+| Adapter Discord | Namespace `discord_` direservasi, belum diimplementasikan |
+| WhatsApp, Instagram | Belum diputuskan antara API resmi dan tidak resmi. Ditunda per platform |
+| Layanan vektor terpisah | Sengaja tidak dibangun. pgvector cukup untuk kebutuhan terukur |
+| Telethon sidecar | Butuh proses terpisah dan socket sempit, bukan satu proses dengan pemanggil model |
+| Billing bulanan | Fase 2. Tidak ada SKU |
 
 ---
 

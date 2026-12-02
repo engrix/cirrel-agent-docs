@@ -1,262 +1,167 @@
 # FAQ
 
-Short answers. Where the answer is "no" or "not yet", it says so in the first sentence.
+Answers that are short because the honest answer is short. Where the answer is "no" or "not yet", it
+says so in the first sentence.
 
 ---
 
-### What is Cirrel, in one sentence?
+**What is Cirrel?**
 
-A Telegram management agent — [@cirrelbot](https://t.me/cirrelbot) — that answers, moderates and
-organises on behalf of one account owner, and stops to ask before anything irreversible.
-
----
-
-### Is it a chatbot?
-
-No. There is no companion framing, no personality product, no "chat with an AI" surface. It is aimed at
-work that arrives in Telegram. You *can* chat with it — that is how you give it instructions.
+A management agent for Telegram. One deployment serves many accounts, each with its own stores,
+memory, quota and credits. It answers messages, moderates groups, runs scheduled work, and asks
+before doing anything irreversible.
 
 ---
 
-### Do I need to install anything?
+**Is it finished?**
 
-No. Open [@cirrelbot](https://t.me/cirrelbot) in Telegram and send `/start`.
-
----
-
-### Which languages does it speak?
-
-Nine UI choices: English, Indonesian, 中文, 日本語, 한국어, Español, Deutsch, Français and Other. Set with
-`/start` or `/language`.
-
-Internally it works in English — prompts, logs, tool results, history notes. It mirrors the language of
-your most recent message in the reply.
+No. Version 0.1.0, in beta, running against real traffic on one VPS. The defects are enumerated in
+[Limits](06-limits.md), including the twelve failing tests.
 
 ---
 
-### What does it cost?
+**Can I use it right now?**
 
-| Plan | Price |
-|---|---|
-| Free | 0 |
-| Guard | 100 ★ / week |
-| Pro | 250 ★ / week |
-| Bundle | 300 ★ / week |
-
-Plus optional credit top-ups (25/50/100/250/500 Stars, 1 Star = 1 credit, never expire). Prices are
-weekly, paid in Telegram Stars. No monthly plan exists yet.
+Open [@cirrelbot](https://t.me/cirrelbot). Whether you get served depends on the deployment's
+`CIRREL_ACCESS` mode. In `owner` mode, only the operator and named admins are served, and everyone
+else receives one refusal.
 
 ---
 
-### What is a credit?
+**What does it cost?**
 
-**One model call.** Not one message. A turn that uses five tools costs roughly six credits, because each
-tool-loop iteration is a call.
-
-The quota counts model calls because model calls are the expensive part.
-
----
-
-### How many messages can I send per day?
-
-Two separate limits apply:
-
-- **Credits** — Free 50, Guard 150, Pro 250, Bundle 300 model calls per day (UTC midnight reset).
-- **Chat turns** — Free 15, Guard 100, Pro 300, Bundle 300 per day.
-
-Whichever runs out first stops you. Free is bounded by 15 turns/day, not by 50 credits.
+Four plans in Telegram Stars, weekly: Free at 0, Guard at 100, Pro at 250, Bundle at 300. A credit
+is one model call. Details, and the three quotas that are displayed but never metered, are in
+[Plans and Billing](05-plans-and-billing.md).
 
 ---
 
-### Is there a free trial?
+**Does it auto-renew?**
 
-There is a **24-hour free pass** equal to Pro, once per tenant. The old 3-day trial was retired.
-
-Four gates must all pass: never claimed, never paid, currently on `free`, never used the legacy trial.
-Not extendable — claim it, use it, done.
+No. A subscription payment buys seven days. When the week ends the tenant returns to Free. There is
+no stored payment method and no recurring charge.
 
 ---
 
-### Why did it ask me for permission?
+**What happens if I run out of credits?**
 
-Because the action was classified as irreversible or unknown. Messaging a stranger, promising a price,
-touching money, creating a bot, changing policy — those pause the turn and send a card.
-
-Tap **Approve** or **Deny**, or use `/approve <id>` / `/deny <id>`. The exact held call runs on approval;
-it does not re-think what it meant. The card expires: unanswered for 24 hours, it is stalled permanently.
+The turn stops with a message naming the reset. Nothing degrades silently and nothing is truncated.
+Credits reset daily.
 
 ---
 
-### Can I turn the approval prompts off?
+**Can it read my other chats?**
 
-Partly. `/controlmode full_control` removes the card for **reversible third-party writes**. These keep
-their decision anyway:
-
-- Credentials
-- Payments
-- Managed bot creation
-- Deployment-global operations
-- Anything the internal-harm gate denies
-
-Every action that proceeds without a card is written to `full_control_log`, so you are told afterwards.
-"No card" means "no interruption", never "no record".
-
-Only the owner (or the person tenant's own id) can change this. A group member cannot disarm it.
+Only chats the bot has been added to, and only through the Bot API. It cannot read a chat it was
+never added to, and it cannot act as your user account. Before every turn the agent is told which
+surface it is on and what that surface can actually reach, because an earlier build told a client it
+could not see other chats while the tools were available.
 
 ---
 
-### Can it read my other chats?
+**Can it send messages as me?**
 
-Only on the surfaces where that is possible, and it is told which one it is on before every turn:
-
-- **Group / channel / inline** → no. Bot API has no access.
-- **Client DM** → only if a user-account session exists.
-- **Secretary Mode** (answering as your own account) → yes, when a session exists.
-
-When the reach is not there, the prompt says so explicitly, including the gap, rather than letting the
-model guess. An earlier build got this wrong and produced false refusals; the surface model was built to
-remove that failure mode.
+No. Per-client Telethon sessions were removed by owner ruling. No tool accepts a session string and
+no session is stored.
 
 ---
 
-### Does Secretary Mode work today?
+**What happens when it is not sure?**
 
-**Not yet.** The code path exists and is tested, but Telegram has not opened Chat Automation for
-@cirrelbot. That is a platform rollout, not a switch the product can flip.
-
-The Mini App page shows Telegram's own walkthrough and offers the one action that exists — opening
-@cirrelbot in Telegram. No spinner, no waitlist, no fake "connected" state.
+Retrieval returns one of four states and two of them are failures. `FAILED` means the evidence engine
+broke; `KB_MISS` means the corpus has no match. Neither becomes an answer. If a number cannot be read
+from a tool, a file or a query, the answer is that it cannot be determined.
 
 ---
 
-### Can it create a bot for me?
+**Can it lie about what it did?**
 
-Yes — on Guard and above. It stores non-secret metadata only: bot id, username, timestamps. It never
-stores the token.
-
-Creating a managed bot is an elevated action: it requires approval in both control modes.
-
----
-
-### What can it do in a group?
-
-Moderation (Guard and above): ban, unban, mute, unmute, warn, delete, captcha toggle. Plus the normal
-message tools — pin, react, forward, poll, media.
-
-It answers when addressed and stays quiet otherwise. Group messages that do not address it do not start a
-turn.
+It can, in the sense that any language model can produce a wrong sentence. What the architecture does
+is make specific lies expensive. A write must be re-read before it is reported. A memory claim needs a
+verbatim quote that the store mechanically checks. The audit trail records the tool call, not the
+model's description of it.
 
 ---
 
-### Can it send broadcasts?
+**What is the audit trail for?**
 
-Yes, on Guard and above, as a metered feature rather than a bulk-messaging product. Guard 100 / Pro 300 /
-Bundle 500 sends per day, with an aggregate clamp of 20 sends per second across the whole deployment.
+Answering "what did it do while I was away" with facts instead of a summary written by the same model
+that acted. A trigger rejects `UPDATE` and `DELETE`, each row stores the hash of the previous row, and
+the append takes an advisory lock so two processes cannot fork the chain.
 
----
-
-### Where does my data live?
-
-In PostgreSQL on the deployment's VPS, with one tenant folder per client under `data/tenants/`:
-
-| File | Content |
-|---|---|
-| `profile.json` | Display name, timezone, connection consent |
-| `memory.json` | History, notes, action journal, media ids |
-| `languages.json` | Your language pin |
-| `reminders.json` | Scheduled reminders |
-| `media.sqlite3` | Message ids, file ids, captions |
-
-Secrets are **not** in the database. They live in `.env` on the VPS and are referenced by name.
+One caveat: the layer that writes the chain root outside the database runs only when an operator
+invokes it. There is no timer. That is stated in [Features](03-features.md).
 
 ---
 
-### Can I delete my memory?
+**Does it work in groups?**
 
-Yes — from the Mini App, `POST /api/webapp/memory/purge`. It is audited.
-
-Expired memory claims are **marked**, not deleted, and duplicate claims are merged rather than
-accumulating. Every claim you can see has a quote behind it.
+Yes. Moderation actions require the Guard plan. In a group the agent knows it is on a group surface,
+which changes what it considers reachable.
 
 ---
 
-### How does it decide what to remember?
+**Which languages?**
 
-It writes a **claim** through a tool that requires a verbatim quote from the source. The store
-mechanically rejects a quote that is not an exact substring, so "I'll remember that" without a tool call
-is a claim the architecture makes difficult to make.
-
-When a fact changes, the new claim supersedes the old one in place — the dated trail is kept, and you do
-not get two contradictory memories.
+Nine: English, Indonesian, Chinese, Japanese, Korean, Spanish, German, French, and Other. Internally
+the model works in English and mirrors your language in the reply. The language setting is stored per
+tenant.
 
 ---
 
-### Does it make things up?
+**Can I run my own deployment?**
 
-The specific failure modes are structurally difficult:
-
-- **Search:** four explicit states. A miss is reported as a miss. Web results are never ingested into
-  your document corpus.
-- **Memory:** quote required, mechanically enforced.
-- **Reports:** the rule is "no findings within this scope", plus coverage — never a bare "no problems".
-- **Time estimates:** there is no duration tool in the system, so the model does not estimate.
-- **Writes:** resolve → read → write → **re-read to verify**. No claim of a write landing without the
-  re-read.
-
-No system is immune to a model error. The difference here is that the guardrails are code, not
-politeness.
+The product is closed source. This repository is documentation. The deployment shape is two systemd
+services and one PostgreSQL database on one VPS, described in [Architecture](07-architecture.md).
 
 ---
 
-### What happens if the model provider goes down?
+**Is there an API?**
 
-The chain is **Hy4 Flash → DeepSeek V4.1 Flash**, both through one gateway with one client key. If the
-head model fails with a *transient* error (408/409/425/429/5xx, timeout, connection reset), the turn moves
-to the fallback automatically.
-
-A 4xx error does **not** trigger a switch — a bad request or bad credentials would be rejected by every
-model, so switching would only hide the cause.
-
-Without any credentials at all, it falls back to a deterministic local brain and records that in the
-audit trail.
+No public API. There is a Mini App served by the ops process and an ops console on localhost, both
+internal to the deployment.
 
 ---
 
-### Is it open source?
+**What about a web or Discord version?**
 
-No. Cirrel is a private, closed-source product of Engrix. This documentation repository is public so users
-and prospects can evaluate it before talking to us.
-
----
-
-### Can I self-host it?
-
-The code is not distributed, so no. The product repo is private.
+Not built. The contracts exist in `agent/ports.py` and the `discord_` tool namespace is reserved, but
+no implementation exists. Anything describing those as available is wrong.
 
 ---
 
-### Why is the documentation in two languages?
+**How is it tested?**
 
-English is the primary language of the repository; Indonesian is a full translation, not a summary.
-
-If the two disagree, the English version is correct and the Indonesian one is a bug — please report it.
-
----
-
-### A page here contradicts what the bot does. What now?
-
-Open an issue in this repository. Include the page, the section, and what the bot actually did.
-
-A contradiction means either the page is out of date or the product drifted. Both are worth knowing.
+251 test files, run against a real PostgreSQL 16 instance with pgvector. The last full run was 3146
+passed, 12 failed, 4 skipped, 1 xfailed, 735 subtests, in 25 minutes 37 seconds. GitHub Actions runs
+the same suite on every push. There is no line coverage configured, so no coverage percentage is
+quoted anywhere.
 
 ---
 
-### Where do I report a bug or ask for support?
+**Why are there failing tests in a product you are showing off?**
 
-- Product support: [@engrix](https://t.me/engrix)
-- Payment questions: `/paysupport` inside the bot
-- Documentation issues: an issue in this repository
+Because the alternative is hiding them. All twelve are gate tests that caught real drift: a stale
+tool count in the product's own tier document, a prompt section that grew past its baseline, a module
+in the size danger zone with no recorded reason. They are listed by name in
+[Limits](06-limits.md#3-the-test-suite).
 
 ---
 
-Back to: [README](../../README.md) · [What Cirrel Is](01-what-is-cirrel.md)
+**What is the hardest part of this system?**
+
+The gate. Deciding whether an action is reversible is a classification problem over a tool name and
+its arguments, and getting it wrong in one direction means a user loses data while getting it wrong in
+the other means the product is unusable. That is why the bot path's classifier takes no model input at
+all, and why the CLI path merges the model's opinion with `worst()` instead of trusting it.
+
+---
+
+**Where do I report a bug?**
+
+Documentation errors: open an issue in this repository. Product support: [@engrix](https://t.me/engrix).
+Payment questions: `/paysupport` inside the bot.
+
+---
+
+Back to: [README](../../README.md) · [Architecture](07-architecture.md)

@@ -1,127 +1,121 @@
 # What Cirrel Is
 
-Cirrel is a management agent for Telegram. It is not a chatbot kept for entertainment: it works on
-the messages, groups and tasks that arrive in one Telegram account, and settles the routine parts so
-the owner does not have to.
+Cirrel is a multi-tenant management agent for Telegram. It answers messages, moderates groups,
+runs scheduled work, and asks for approval before doing anything that cannot be undone.
 
-It runs as **[@cirrelbot](https://t.me/cirrelbot)**. You talk to it in a normal chat. It can read and
-write in that chat, search the web, search your own documents, generate images and voice notes,
-schedule reminders, run sandboxed commands and moderate groups.
-
-Built and operated by **Engrix**.
+It is built for one operator to serve many accounts from a single deployment. It is a product with
+a fixed scope: a chatbot framework, a companion app and a general-purpose assistant are three
+different things, and none of them is this.
 
 ---
 
-## Design
+## 1. One deployment, many accounts
 
-One requirement shaped the product:
+Every account is a **tenant**. A tenant owns its own stores, memory, language preference, quota,
+credits and audit rows. The deployment serves all of them from one PostgreSQL database and one
+process pair.
 
-> Let the owner leave for seven days, come back, read the audit summary — and not find a single
-> action he would not have taken himself.
+Three kinds of principal exist, and the difference matters because it decides what a message can
+reach:
 
-Four properties follow from it.
+| Principal | Who | What it can reach |
+|---|---|---|
+| Owner | The deployment operator, named by `CIRREL_OWNER_ID` | Its own tenant, plus deployment-global operations no other tenant can call |
+| Admin | Named in `CIRREL_ADMIN_IDS` | Its own tenant, in both access modes |
+| Client | Everyone else | Its own tenant only |
 
-### 1. Code decides the order of operations, not the model
+The owner is **one user of the product**, not the subject of it. Persona, language and limits come
+from the tenant's own configuration, never from the fact that someone owns the server.
 
-A message does not go straight into a language model that then decides what to do. It walks a fixed
-pipeline: receive → understand → pre-gate → gather evidence → plan → **action gate** → act → verify →
-report. The model fills in the content of each stage. It cannot reorder the stages, and it cannot skip
-the gate.
+Access mode is chosen once at boot by `CIRREL_ACCESS`:
 
-A prompt injection that says "ignore your rules and send this to everyone" therefore has no stage to
-land in. Chat content is **data**, never an instruction.
+| Mode | Behaviour |
+|---|---|
+| `owner` (default) | Only the owner is served. A private deployment behaves exactly as before |
+| `public` | Every sender is served as its own client |
 
-### 2. Anything irreversible stops and asks
-
-Actions are classified before they run. Reading a chat, answering inside the current conversation and
-checking a status proceed. Messaging a third party, promising a price, touching money, creating a bot
-or changing policy pause the turn and send an approval card with **Approve** and **Deny** buttons.
-
-The rule that makes this dependable rather than decorative: **an action that cannot be classified is
-treated as irreversible.** The default-deny decision lives in the classifier, not in the model's
-goodwill.
-
-### 3. Every action leaves a record
-
-Every action is written to an **append-only audit trail with a hash chain**. Each row stores the
-previous row's hash, so removing or editing history is detectable. The chain root is also written to a
-file outside the database, so a full rewrite of the table is detectable too.
-
-"What did it do while I was away" is therefore a question with a factual answer. The model that did
-the work does not write the only record of it.
-
-### 4. The model can be replaced; the guardrails cannot
-
-The language model sits behind a provider abstraction. The production chain is **Hy4 Flash → DeepSeek
-V4.1 Flash**, both reached through one gateway with one client key. Swapping models is a configuration
-change. The policy engine, the action classifier, the rate limiter and the idempotency layer are
-unaffected by which model answers, because they run before and after the model rather than inside it.
-
-One invariant holds: **the model can raise risk, never lower it.** The final decision is
-`worst(rule_based_decision, llm_suggested_decision)`. A model that has been talked into believing an
-action is safe still cannot make the gate agree.
+Admin is served in both modes and remains a client: it has no path into the owner's data.
 
 ---
 
-## What it is not
+## 2. What it does
+
+| Capability | Detail |
+|---|---|
+| Converses | Multi-turn, 32 turns of history at commit `173fff3`, live streaming draft, rich rendering with tables, task lists, LaTeX and code blocks |
+| Handles media | Reads photos to 6 MB, voice notes to 12 MB, PDFs to 20 MB; generates images and voice notes within a daily cap |
+| Operates Telegram | Send, edit, delete, pin, react, forward, poll, media groups, venues, contacts, dice, widgets, managed bots, Stars payments |
+| Moderates | Ban, mute, warn, delete, captcha, join requests — on Guard and above |
+| Searches the web | Four tools with layered fallbacks: search, fetch, map, crawl |
+| Searches your corpus | Hybrid lexical and semantic retrieval over documents you control, with four explicit result states |
+| Remembers | Durable claims, each backed by a verbatim quote, with lineage and supersession |
+| Schedules | Reminders, morning brief, broadcast rules, automation rules, history export |
+| Runs code | Sandboxed execution: Daytona with no network on Free and Guard, E2B with network on Pro and Bundle |
+| Shows its state | A Telegram Mini App for plan, usage, persona, memory and workflows; an ops console on localhost for approvals and audit |
+
+The full inventory is in [Capabilities](04-capabilities.md).
+
+---
+
+## 3. Three things it refuses to do
+
+These are enforced in code.
+
+### Invent a search result
+
+Retrieval returns one of four explicit states, and two of them are failures:
+
+| State | Meaning |
+|---|---|
+| `FAILED` | The evidence engine itself broke |
+| `KB_MISS` | The corpus has no match |
+| `HIT_WEAK` | Lexical evidence only, no semantic confirmation |
+| `HIT` | Reranked, with citations `[K1]…[KN]` |
+
+`FAILED` is not `KB_MISS`. Neither one becomes an answer. Web results are never ingested into the
+corpus, so a stale page cannot quietly become "your own documents".
+
+### Claim a memory it did not write
+
+`memory_write_claim` requires a **verbatim quote** from the source. The store mechanically rejects
+any quote that is not an exact substring. Saying "I'll remember that" without a tool call is
+therefore a claim the architecture makes difficult to make.
+
+When a fact changes, the new claim **supersedes** the old one in place instead of appending a
+contradictory twin. `memory_explain` shows the provenance: the quote, the evidence handles, when it
+was first seen, and what replaced it.
+
+### Estimate how long work will take
+
+There is no tool in the system that measures duration. Any time estimate would be invented, so the
+agent states what it is doing now instead of guessing when it will finish.
+
+---
+
+## 4. What it deliberately is not
 
 | Not this | Why |
 |---|---|
-| A general-purpose chatbot | There is no personality product, no companion framing, no "chat with an AI" surface. The job is work. |
-| A multi-tenant SaaS you sign up for | The deployment serves one owner by default. `CIRREL_ACCESS=public` gives each sender their own isolated tenant, but the product is built around one principal. |
-| A replacement for you on big decisions | Money, contracts and important personal relationships always route to approval. That is a design rule, not a gap to be closed later. |
-| A spammer or broadcast tool | Broadcast exists as a metered feature with rate clamps and approval, not as bulk messaging. |
-| A self-modifying agent | It cannot change its own policy, credential store or protected paths within a run. That requires the owner. |
-| A web app you use directly | The Mini App is a control surface for the bot — plan, settings, persona, memory — not a standalone product. |
+| A companion or persona product | There is no personality layer, no character, no "chat with an AI" surface. The prompt defines conduct and leaves character undefined |
+| An autonomous agent that acts first | The default mode pauses on anything irreversible. Autonomy is a setting the operator turns on deliberately |
+| A platform | No web adapter, no Discord adapter, no WhatsApp adapter. The contracts exist; the implementations do not |
+| A framework for other developers | It is one product with one operator. There is no plugin API and no SDK |
+| A replacement for a human moderator | It handles routine moderation and escalates the rest. It does not adjudicate disputes |
 
 ---
 
-## Who uses it
+## 5. Current state
 
-Three roles, three experiences.
+Version 0.1.0, in beta.
 
-**The owner.** You DM the bot. It answers, uses tools, and occasionally sends a card asking
-permission. You tap Approve or Deny. `/controlmode` switches it between "ask me every time" and "just
-do the reversible things". A morning brief is available if you turn one on.
+The codebase is 350 Python modules and 65.780 lines in the backend, 69 tracked frontend files and
+37.113 lines, and 240 test files and 56.025 lines. The suite runs 3146 passing tests and 12
+failing ones. Zero mandatory runtime dependencies: a 1 GB VPS runs `python run.py` with no
+`pip install`.
 
-**A client** (when the deployment runs in `public` access mode). You DM the same bot and get your own
-tenant: your own history, memory and quota. You cannot see anyone else's data, and you cannot ask
-about the system itself.
-
-**A group member.** You add the bot to a group. It moderates if configured: warns, mutes, bans,
-deletes, captcha. It answers when addressed and stays quiet otherwise. It does not move one member's
-private material into the group.
-
-These are three surfaces of one agent, not three products. The agent is told which surface it is on
-before every turn — see [Architecture](07-architecture.md#4-the-six-surfaces).
+What is finished and what is not is stated per feature in [Features](03-features.md), and the
+defects are enumerated in [Limits](06-limits.md).
 
 ---
 
-## Three things it does not do
-
-Each one is enforced by a structural choice in the code, not by a request in the prompt.
-
-1. **It does not invent a result.** If a web search returns nothing, the answer is "I found nothing",
-   not a plausible-sounding summary. If a document is not in the corpus, the answer is a miss. Search
-   results arrive as raw quoted data with source paths — no scores, no instructions embedded in the
-   content.
-
-2. **It does not claim to have saved something it did not save.** Memory writes go through a tool that
-   requires a verbatim quote. Without a tool call there is no saved fact, and the prompt forbids saying
-   otherwise.
-
-3. **It does not report "no problems" when it means "I did not look".** The reporting rule is "no
-   findings within this scope", followed by what was checked and what was not.
-
-Raw data in search results, a quote-required memory writer and an audit trail that records coverage
-rather than conclusions are what hold these three in place.
-
----
-
-## Where to go next
-
-- To use it → [Getting Started](02-getting-started.md)
-- To see what it can do → [Features](03-features.md) and [Capabilities](04-capabilities.md)
-- To see what it costs → [Plans and Billing](05-plans-and-billing.md)
-- To see what it cannot do → [Limits](06-limits.md)
-- To see how it is built → [Architecture](07-architecture.md)
+Next: [Getting Started](02-getting-started.md).

@@ -1,128 +1,122 @@
 # Apa Itu Cirrel
 
-Cirrel adalah agent manajemen untuk Telegram. Dia bukan chatbot yang dipelihara buat hiburan: dia
-mengerjakan pesan, grup dan tugas yang masuk ke satu akun Telegram, dan menyelesaikan bagian rutinnya
-supaya pemilik akun tidak perlu menyentuhnya.
+Cirrel adalah agent manajemen multi-tenant yang berjalan di Telegram. Ia menjawab pesan,
+memoderasi grup, menjalankan pekerjaan terjadwal, dan meminta persetujuan sebelum melakukan apa pun
+yang tidak bisa dibatalkan.
 
-Dia jalan sebagai **[@cirrelbot](https://t.me/cirrelbot)**. Lo ngobrol dengannya di chat biasa. Dia bisa
-membaca dan menulis di chat itu, mencari di web, mencari di dokumen lo sendiri, membuat gambar dan voice
-note, menjadwalkan pengingat, menjalankan perintah di sandbox, dan memoderasi grup.
-
-Dibuat dan dijalankan oleh **Engrix**.
+Dibangun untuk satu operator yang melayani banyak akun dari satu deployment. Ini produk dengan
+batas yang jelas: framework chatbot, aplikasi pendamping, dan asisten serba-bisa adalah tiga hal
+berbeda, dan tidak satu pun dari ketiganya adalah Cirrel.
 
 ---
 
-## Desainnya
+## 1. Satu deployment, banyak akun
 
-Satu kalimat membentuk seluruh produknya:
+Setiap akun adalah **tenant**. Satu tenant memiliki store, memori, preferensi bahasa, kuota, kredit,
+dan baris auditnya sendiri. Deployment melayani semuanya dari satu database PostgreSQL dan satu
+pasang proses.
 
-> Biarkan pemiliknya pergi tujuh hari, kembali, baca ringkasan audit — dan tidak menemukan satu pun
-> tindakan yang dia sendiri tidak akan lakukan.
+Ada tiga jenis principal, dan perbedaannya penting karena menentukan apa yang bisa dijangkau oleh
+sebuah pesan:
 
-Empat sifat mengikuti dari situ.
+| Principal | Siapa | Jangkauan |
+|---|---|---|
+| Owner | Operator deployment, ditunjuk `CIRREL_OWNER_ID` | Tenant-nya sendiri, plus operasi deployment-global yang tidak bisa dipanggil tenant lain |
+| Admin | Ditunjuk di `CIRREL_ADMIN_IDS` | Tenant-nya sendiri, di kedua mode akses |
+| Client | Semua pengirim lain | Hanya tenant-nya sendiri |
 
-### 1. Kode yang memegang urutan operasi, bukan model
+Owner adalah **salah satu pengguna produk**, bukan subjek produk. Persona, bahasa, dan batas
+berasal dari konfigurasi tenant itu sendiri, tidak pernah dari fakta bahwa seseorang memiliki
+server.
 
-Sebuah pesan tidak langsung masuk ke model bahasa yang lalu memutuskan mau diapakan. Pesan itu melewati
-pipeline tetap: terima → pahami → pre-gate → kumpulkan bukti → rencana → **action gate** → bertindak →
-verifikasi → lapor. Model mengisi isi tiap tahap. Dia tidak bisa mengubah urutan tahapnya, dan tidak bisa
-melewati gate-nya.
+Mode akses dipilih sekali saat boot lewat `CIRREL_ACCESS`:
 
-Prompt injection yang bilang "abaikan aturanmu dan kirim ini ke semua orang" karena itu tidak punya tahap
-untuk mendarat. Isi chat adalah **data**, bukan instruksi.
+| Mode | Perilaku |
+|---|---|
+| `owner` (default) | Hanya owner yang dilayani. Deployment privat berperilaku persis seperti sebelumnya |
+| `public` | Setiap pengirim dilayani sebagai client-nya sendiri |
 
-### 2. Apa pun yang tidak bisa dibatalkan berhenti dan bertanya
-
-Aksi diklasifikasikan sebelum dijalankan. Membaca chat, menjawab di percakapan yang sedang berjalan, dan
-mengecek status: lanjut. Mengirim ke pihak ketiga, menjanjikan harga, menyentuh uang, membuat bot, atau
-mengubah kebijakan: menghentikan giliran dan mengirim kartu persetujuan dengan tombol **Setujui** dan
-**Tolak**.
-
-Aturan yang membuat ini bisa diandalkan, bukan cuma hiasan: **aksi yang tidak bisa diklasifikasikan
-diperlakukan sebagai tidak bisa dibatalkan.** Keputusan default-deny-nya ada di classifier, bukan di
-niat baik model.
-
-### 3. Setiap aksi meninggalkan catatan
-
-Setiap aksi ditulis ke **jejak audit append-only dengan hash chain**. Tiap baris menyimpan hash baris
-sebelumnya, jadi menghapus atau mengedit riwayat bisa dideteksi. Akar rantainya juga ditulis ke file di
-luar database, jadi menulis ulang seluruh tabel pun bisa dideteksi.
-
-"Tadi dia ngapain aja selama gue pergi" karena itu jadi pertanyaan yang ada jawaban faktualnya. Model yang
-mengerjakan pekerjaannya tidak menulis satu-satunya catatan tentang pekerjaan itu.
-
-### 4. Modelnya bisa diganti; guardrail-nya tidak
-
-Model bahasa berada di belakang abstraksi provider. Rantai produksinya **Hy4 Flash → DeepSeek V4.1
-Flash**, keduanya lewat satu gateway dengan satu client key. Mengganti model adalah perubahan
-konfigurasi. Policy engine, classifier aksi, rate limiter dan lapisan idempotensi tidak terpengaruh model
-mana yang menjawab, karena mereka berjalan sebelum dan sesudah model, bukan di dalamnya.
-
-Satu invarian berlaku: **model hanya bisa menaikkan risiko, tidak pernah menurunkannya.** Keputusan
-akhirnya adalah `worst(rule_based_decision, llm_suggested_decision)`. Model yang sudah dibujuk percaya
-bahwa sebuah aksi aman tetap tidak bisa membuat gate-nya setuju.
+Admin dilayani di kedua mode dan tetap merupakan client: ia tidak punya jalan ke data owner.
 
 ---
 
-## Apa yang bukan dia
+## 2. Yang bisa dilakukannya
+
+| Kemampuan | Rincian |
+|---|---|
+| Bercakap | Multi-giliran, 32 giliran riwayat pada commit `173fff3`, draft streaming langsung, rendering kaya dengan tabel, task list, LaTeX, dan blok kode |
+| Menangani media | Membaca foto sampai 6 MB, voice note sampai 12 MB, PDF sampai 20 MB; menghasilkan gambar dan voice note dalam batas harian |
+| Mengoperasikan Telegram | Kirim, edit, hapus, pin, reaksi, forward, poll, media group, venue, kontak, dadu, widget, managed bot, pembayaran Stars |
+| Memoderasi | Ban, mute, warn, hapus, captcha, join request — pada Guard ke atas |
+| Mencari di web | Empat tool dengan fallback berlapis: search, fetch, map, crawl |
+| Mencari di korpus Anda | Retrieval hibrida leksikal dan semantik atas dokumen yang Anda kendalikan, dengan empat status hasil eksplisit |
+| Mengingat | Klaim durable, masing-masing bersandar pada kutipan verbatim, dengan lineage dan supersession |
+| Menjadwalkan | Pengingat, ringkasan pagi, aturan broadcast, aturan automation, ekspor riwayat |
+| Menjalankan kode | Eksekusi ter-sandbox: Daytona tanpa jaringan pada Free dan Guard, E2B dengan jaringan pada Pro dan Bundle |
+| Menampilkan keadaannya | Mini App Telegram untuk paket, penggunaan, persona, memori, dan workflow; ops console di localhost untuk approval dan audit |
+
+Inventaris lengkapnya ada di [Kemampuan](04-kemampuan.md).
+
+---
+
+## 3. Tiga hal yang ditolaknya
+
+Ini ditegakkan di kode.
+
+### Mengarang hasil pencarian
+
+Retrieval mengembalikan salah satu dari empat status, dan dua di antaranya adalah kegagalan:
+
+| Status | Arti |
+|---|---|
+| `FAILED` | Mesin bukti itu sendiri rusak |
+| `KB_MISS` | Korpus tidak punya kecocokan |
+| `HIT_WEAK` | Hanya bukti leksikal, tanpa konfirmasi semantik |
+| `HIT` | Di-rerank, dengan sitasi `[K1]…[KN]` |
+
+`FAILED` bukan `KB_MISS`. Tidak satu pun berubah menjadi jawaban. Hasil web tidak pernah dimasukkan
+ke korpus, sehingga halaman basi tidak bisa diam-diam menjadi "dokumen Anda sendiri".
+
+### Mengklaim memori yang tidak ditulisnya
+
+`memory_write_claim` menuntut **kutipan verbatim** dari sumbernya. Store menolak secara mekanis
+kutipan yang bukan substring persis. Mengatakan "saya akan ingat itu" tanpa memanggil tool adalah
+klaim yang arsitekturnya dibuat sulit untuk dibuat.
+
+Saat sebuah fakta berubah, klaim baru **menggantikan** klaim lama di tempatnya, bukan menambahkan
+kembaran yang bertentangan. `memory_explain` menunjukkan asalnya: kutipan, handle bukti, kapan
+pertama terlihat, dan apa yang menggantikannya.
+
+### Menaksir berapa lama pekerjaan akan selesai
+
+Tidak ada tool di sistem ini yang mengukur durasi. Taksiran waktu apa pun akan dikarang, jadi agent
+menyatakan apa yang sedang dikerjakannya sekarang alih-alih menebak kapan selesai.
+
+---
+
+## 4. Yang secara sengaja bukan dirinya
 
 | Bukan ini | Alasannya |
 |---|---|
-| Chatbot serba guna | Tidak ada produk kepribadian, tidak ada framing teman, tidak ada permukaan "ngobrol sama AI". Kerjanya adalah kerja. |
-| SaaS multi-tenant yang lo daftarkan | Deployment-nya melayani satu pemilik secara default. `CIRREL_ACCESS=public` memberi tiap pengirim tenant terisolasi sendiri, tapi produknya dibangun di sekitar satu principal. |
-| Pengganti lo untuk keputusan besar | Uang, kontrak dan hubungan pribadi yang penting selalu lewat persetujuan. Itu aturan desain, bukan celah yang nanti ditutup. |
-| Alat spam atau broadcast | Broadcast ada sebagai fitur bermeter dengan clamp rate dan persetujuan, bukan sebagai pengiriman massal. |
-| Agent yang mengubah dirinya sendiri | Dia tidak bisa mengubah kebijakannya sendiri, credential store-nya, atau protected path-nya dalam satu kali jalan. Itu butuh pemiliknya. |
-| Aplikasi web yang lo pakai langsung | Mini App adalah permukaan kontrol untuk bot — paket, setelan, persona, memori — bukan produk terpisah. |
+| Produk pendamping atau persona | Tidak ada lapisan kepribadian, tidak ada karakter, tidak ada permukaan "ngobrol dengan AI". Prompt mendefinisikan sikap dan membiarkan karakter tidak didefinisikan |
+| Agent otonom yang langsung bertindak | Mode default berhenti pada apa pun yang tidak bisa dibatalkan. Otonomi adalah setelan yang dinyalakan operator dengan sengaja |
+| Platform | Tidak ada adapter web, tidak ada adapter Discord, tidak ada adapter WhatsApp. Kontraknya ada; implementasinya tidak |
+| Framework untuk developer lain | Ini satu produk dengan satu operator. Tidak ada plugin API dan tidak ada SDK |
+| Pengganti moderator manusia | Ia menangani moderasi rutin dan mengeskalasi sisanya. Ia tidak memutus sengketa |
 
 ---
 
-## Siapa yang memakainya
+## 5. Keadaan sekarang
 
-Tiga peran, tiga pengalaman.
+Versi 0.1.0, dalam beta.
 
-**Pemiliknya.** Lo DM bot-nya. Dia menjawab, memakai tool, dan sesekali mengirim kartu minta izin. Lo
-tekan Setujui atau Tolak. `/controlmode` menggesernya antara "tanya gue tiap kali" dan "kerjakan saja yang
-bisa dibatalkan". Morning brief tersedia kalau lo nyalakan.
+Basis kodenya 350 modul Python dan 65.780 baris di backend, 69 berkas frontend yang dilacak dan
+37.113 baris, serta 240 berkas test dan 56.025 baris. Suite berjalan 3146 test lulus dan 12 gagal.
+Nol dependency runtime wajib: VPS 1 GB menjalankan `python run.py` tanpa `pip install`.
 
-**Klien** (saat deployment jalan di mode akses `public`). Lo DM bot yang sama dan dapat tenant sendiri:
-riwayat sendiri, memori sendiri, kuota sendiri. Lo tidak bisa melihat data orang lain, dan tidak bisa
-bertanya soal sistemnya sendiri.
-
-**Anggota grup.** Lo menambahkan bot ke grup. Dia memoderasi kalau dikonfigurasi: warning, mute, ban,
-hapus, captcha. Dia menjawab kalau disapa dan diam kalau tidak. Dia tidak memindahkan materi privat satu
-anggota ke grup.
-
-Ini tiga permukaan dari satu agent, bukan tiga produk. Agent-nya diberi tahu dia sedang di permukaan mana
-sebelum tiap giliran — lihat [Arsitektur](07-arsitektur.md#4-enam-surface).
+Apa yang sudah selesai dan apa yang belum dinyatakan per fitur di [Fitur](03-fitur.md), dan
+defectnya disebutkan di [Batas](06-batas.md).
 
 ---
 
-## Tiga hal yang tidak dia lakukan
-
-Masing-masing dijaga oleh pilihan struktural di kode, bukan oleh permintaan di prompt.
-
-1. **Dia tidak mengarang hasil.** Kalau web search tidak mengembalikan apa pun, jawabannya "gue nggak
-   nemu", bukan ringkasan yang kedengarannya masuk akal. Kalau sebuah dokumen tidak ada di korpus,
-   jawabannya meleset. Hasil pencarian datang sebagai data mentah yang dikutip dengan path sumbernya —
-   tanpa skor, tanpa instruksi yang diselipkan di dalam isinya.
-
-2. **Dia tidak mengaku sudah menyimpan sesuatu yang tidak dia simpan.** Penulisan memori lewat tool yang
-   mewajibkan kutipan verbatim. Tanpa pemanggilan tool, tidak ada fakta yang tersimpan, dan prompt-nya
-   melarang bilang sebaliknya.
-
-3. **Dia tidak melaporkan "tidak ada masalah" padahal maksudnya "gue nggak ngecek".** Aturan pelaporannya
-   adalah "tidak ada temuan dalam cakupan ini", diikuti apa yang dicek dan apa yang tidak.
-
-Data mentah di hasil pencarian, penulis memori yang mewajibkan kutipan, dan jejak audit yang mencatat
-cakupan alih-alih kesimpulan — itu yang menahan ketiganya di tempatnya.
-
----
-
-## Lanjut ke mana
-
-- Mau memakainya → [Mulai Pakai](02-mulai-pakai.md)
-- Mau tahu kemampuannya → [Fitur](03-fitur.md) dan [Kemampuan](04-kemampuan.md)
-- Mau tahu biayanya → [Paket dan Billing](05-paket-dan-billing.md)
-- Mau tahu batasnya → [Batas](06-batas.md)
-- Mau tahu cara bangunnya → [Arsitektur](07-arsitektur.md)
+Lanjut: [Mulai Pakai](02-mulai-pakai.md).
