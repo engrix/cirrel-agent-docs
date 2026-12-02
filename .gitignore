@@ -1,0 +1,21 @@
+# Scratch space for re-farming the docs (raw notes, probe output, dumps).
+# Only the curated result under docs/ is published.
+_farming/
+out/
+.work/
+tmp/
+*.tmp
+*.log
+
+# Editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Never commit credentials, even in a docs repo
+.env
+.env.*
+*.pem
+*.key
