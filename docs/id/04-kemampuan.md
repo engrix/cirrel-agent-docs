@@ -1,65 +1,55 @@
 # Kemampuan
 
-> **Status:** current
-> **Diverifikasi terhadap:** `cirrel-agent` @ `f469dd9`, 2026-12-02
-> **Sumber:** `backend/src/cirrel/tools/_registry.py`, `tools/groups.py`,
-> `tools/drawer_copy.py`, `tools/_spec.py`, `tools/telegram/*`, `tools/web/`, `tools/retrieval/`,
-> `tools/generation/`, `tools/memory/`, `tools/execution/`, `tools/profile/`
-> **Angka live:** dibaca dengan mengimpor registry — 96 tool registry + 4 route-only = **100 aksi yang
-> bisa dipanggil**, 8 domain, 30 laci, 11 selalu aktif.
+Cirrel punya **100 aksi yang bisa dipanggil**: 96 tool registry plus 4 tawaran route-only, di 8 domain dan
+30 laci, dengan 11 tersedia di setiap permintaan.
 
----
+Angka itu dijaga secara mekanis. Ada test yang memastikan setiap tool terdaftar punya baris di tabel tier,
+dan ketidakcocokan hitungan menggagalkan suite-nya.
 
-## Angkanya, dan apa yang bukan artinya
-
-Cirrel punya **100 aksi yang bisa dipanggil**. Angka itu nyata dan dijaga mekanis: ada tes yang
-memastikan setiap tool terdaftar punya baris di tabel tier, dan selisih hitungan menggagalkan suite.
-
-Tapi itu **bukan** berarti model melihat 100 tool di setiap request. Dia melihat **11**, dan membuka
-sisanya sesuai kebutuhan. Perbedaan itulah inti desainnya, dan layak dipahami sebelum membaca
-inventarisnya.
+Itu **tidak** berarti model melihat 100 tool di tiap permintaan. Dia melihat **11**, dan membuka sisanya
+sesuai kebutuhan.
 
 ---
 
 ## Kenapa laci ada
 
-Menumpuk 96 schema tool ke setiap request menimbulkan masalah yang terukur: model memilih tool yang
-lebih buruk. Bukan karena dia bingung, tapi karena 96 nama yang mirip berebut perhatian dan model mulai
+Menumpahkan 96 skema tool ke setiap permintaan menimbulkan masalah yang terukur: model memilih tool yang
+lebih buruk. Bukan karena dia bingung, tapi karena 96 nama yang mirip bersaing untuk perhatian dan dia mulai
 mencocokkan kata alih-alih operasi yang dia butuhkan.
 
 Jadi registry-nya disusun dalam **tiga lapis**:
 
 ```
-DOMAIN      sekelompok pekerjaan serumpun     "ubah chat ini"
-  CATEGORY    satu laci di dalam domain        "message_write"
-    CHILD       satu aksi yang bisa dipanggil   "telegram_pin_message"
+DOMAIN      sekumpulan pekerjaan terkait    "ubah chat ini"
+  CATEGORY    satu laci di dalam domain      "message_write"
+    CHILD       satu aksi yang bisa dipanggil "telegram_pin_message"
 ```
 
 - Model selalu melihat 8 domain, masing-masing dengan petunjuk satu baris *kapan memakainya*.
 - Dia memanggil `tool_open_group` dengan sebuah domain → dapat kategori-kategorinya beserta petunjuknya.
-- Dia memanggil `tool_open_group` lagi dengan sebuah kategori → sampai 5 tool konkret terlihat **di
+- Dia memanggil `tool_open_group` lagi dengan sebuah kategori → sampai 5 tool konkret jadi terlihat **di
   panggilan berikutnya di giliran yang sama**.
-- Laci menua: laci yang dibuka tapi tidak dipakai menutup otomatis setelah beberapa ronde, dan hasilnya
-  membawa hitung mundur supaya model bisa merencanakan sekitarnya alih-alih terkejut.
+- Lacinya meluruh: laci yang dibuka tapi tidak dipakai menutup otomatis setelah beberapa putaran, dan
+  hasilnya membawa hitungan mundur supaya model bisa merencanakan sekitarnya.
 
-`assert_registry_is_complete()` jalan saat import dan gagal keras kalau ada tool registry yang tidak
-masuk laci mana pun dan bukan core. Taksonominya tidak bisa melenceng diam-diam dari registry.
+`assert_registry_is_complete()` jalan saat import dan gagal keras kalau ada tool registry yang tidak masuk
+laci mana pun dan bukan core, jadi taksonominya tidak bisa melenceng dari registry.
 
-### 11 tool yang selalu aktif
+### 11 tool always-on
 
-Ini tersedia di setiap request tanpa laci:
+Tersedia di setiap permintaan tanpa laci:
 
 | Tool | Kenapa core |
 |---|---|
-| `web_search` | Fakta terkini adalah kebutuhan paling umum; menyembunyikannya di laci mengulang bug "tidak bisa mencari apa pun" |
+| `web_search` | Fakta terkini adalah kebutuhan paling umum; menyembunyikannya di balik laci menghidupkan lagi bug "tidak bisa mencari apa pun" |
 | `web_fetch` | Tindak lanjut alami dari pencarian |
-| `media_recall` | Membaca ulang foto lama adalah kemampuan dasar, bukan isi laci |
-| `media_generate_image` | Route-only, tapi core: pembuatan media adalah aksi tingkat atas |
+| `media_recall` | Membaca ulang foto sebelumnya adalah kemampuan core, bukan laci |
+| `media_generate_image` | Route-only, tapi core: generasi adalah aksi tingkat atas |
 | `media_speak_aloud` | Route-only, alasan sama |
-| `interaction_ask_user` | Route-only. Menanyakan satu hal dengan tombol tidak boleh menuntut membuka laci |
+| `interaction_ask_user` | Route-only. Menanyakan satu pertanyaan dengan tombol tidak boleh menuntut membuka laci |
 | `reminder_schedule` / `reminder_list` / `reminder_cancel` | Dipakai terus-menerus dan generik lintas domain |
-| `skill_load` | Playbook adalah data. Loader-nya harus terjangkau atau model akan mengklaim prosedur terdokumentasi tidak ada |
-| `memory_write_claim` | **Sengaja core.** Akar defect "catatan kosong" dulu adalah tidak ada penulis yang bisa dipanggil sama sekali |
+| `skill_load` | Playbook adalah data. Loader-nya harus terjangkau atau model mengaku prosedur terdokumentasi tidak ada |
+| `memory_write_claim` | Sengaja core. Akar masalah defect "catatan kosong" dulu adalah tidak ada penulis yang terjangkau sama sekali |
 
 `memory_explain` dan `memory_get` adalah saudara read-only, jadi mereka tinggal di laci `memory_claims`
 alih-alih memakan slot core.
@@ -68,16 +58,16 @@ alih-alih memakan slot core.
 
 ## 8 domain
 
-| Domain | Kapan ini tempat yang benar | Laci |
+| Domain | Kapan ini tempat yang tepat | Laci |
 |---|---|---|
-| **telegram** | Client minta lo mengubah percakapan yang sedang lo jalani: pin harganya, react balasannya, perbaiki typo lo sendiri, cek siapa yang mengurus grup ini. Membuat bot milik client di bawah bot manajer ini juga di sini. Cakupannya chat ini dan akun bot sendiri | 20 |
-| **generation** | Jawabannya butuh gambar atau voice note yang belum ada, dibuat dari deskripsi di giliran ini. Byte baru, bukan mengedit foto yang client sudah kirim | 1 |
-| **web** | Sebuah fakta mungkin sudah berubah sejak terakhir lo lihat. Saat memori saja akan jadi tebakan, keluar dan kembali dengan sumber | 2 |
-| **retrieval** | Pertanyaannya soal sesuatu yang client ini berikan atau konfirmasi: daftar harganya, catatan yang ditandatangani, keputusan dari rapat sebelumnya. Korpus tertutup yang dipercaya — meleset ya meleset, bukan tebakan web | 1 |
-| **interaction** | Lo kurang satu detail dan hanya client yang bisa memberikannya, atau pilihannya memang milik dia | 1 |
-| **memory** | Client ingin lo kembali lagi nanti, di tanggal tertentu atau setelah jeda, tanpa diminta lagi | 2 |
-| **account** | Data profil client sendiri: timezone, nama tampilan, jam yang membuat "hari ini" jadi nyata | 1 |
-| **execution** | Sebuah klaim butuh command nyata untuk membuktikannya: periksa file, jalankan skrip pendek, cek paket, ambil halaman dengan internet keluar | 2 |
+| **telegram** | Klien minta lo mengubah percakapan yang sedang lo jalani: pin harganya, react, betulkan typo lo sendiri, cek siapa yang mengurus grup ini. Membuat bot milik klien di bawah bot manajer ini juga di sini. Dibatasi ke chat ini dan akun bot itu sendiri | 20 |
+| **generation** | Jawabannya butuh gambar atau voice note yang belum ada, dibuat dari deskripsi di giliran ini. Byte baru, bukan mengedit foto yang sudah dikirim klien | 1 |
+| **web** | Sebuah fakta mungkin berubah sejak terakhir lo lihat. Saat memori saja akan jadi tebakan, keluar dan kembali dengan sumber | 2 |
+| **retrieval** | Pertanyaannya soal sesuatu yang klien ini berikan atau konfirmasi: daftar harga mereka, catatan yang ditandatangani, keputusan dari rapat sebelumnya. Korpus tertutup dan tepercaya — meleset berarti meleset, bukan ditebak lewat web | 1 |
+| **interaction** | Lo kurang satu detail dan hanya klien yang bisa memberikannya, atau sebuah pilihan memang miliknya | 1 |
+| **memory** | Klien ingin lo kembali lagi nanti, pada tanggal tertentu atau setelah jeda, tanpa diminta lagi | 2 |
+| **account** | Data profil klien sendiri: timezone, nama tampilan, jam yang membuat "hari ini" jadi nyata | 1 |
+| **execution** | Sebuah klaim butuh perintah nyata untuk membuktikannya: periksa file, jalankan skrip pendek, cek paket, ambil halaman dengan internet keluar | 2 |
 
 ---
 
@@ -93,7 +83,7 @@ alih-alih memakan slot core.
 `telegram_send_venue` · `telegram_send_location` · `telegram_send_contact` ·
 `telegram_send_dice` · `telegram_send_document`
 
-### Copy dan hapus
+### Salin dan hapus
 `telegram_forward_message` · `telegram_copy_message` · `telegram_forward_messages` ·
 `telegram_copy_messages` · `telegram_delete_messages` · `telegram_delete_reaction` ·
 `telegram_unpin_all`
@@ -117,8 +107,8 @@ alih-alih memakan slot core.
 
 ### Identitas bot
 `telegram_bot_info` · `telegram_chat_info` · `telegram_menu_button` · `telegram_get_unique_gift` ·
-`telegram_get_chat_share_theme_backdrops` · `telegram_set_bot_commands` *(khusus pemilik)* ·
-`telegram_set_bot_name` *(khusus pemilik)* · `telegram_set_bot_description` *(khusus pemilik)*
+`telegram_get_chat_share_theme_backdrops` · `telegram_set_bot_commands` *(owner-only)* ·
+`telegram_set_bot_name` *(owner-only)* · `telegram_set_bot_description` *(owner-only)*
 
 ### Fakta Bot API (read-only)
 `telegram_get_me` · `telegram_get_my_star_balance` · `telegram_get_star_transactions` ·
@@ -141,7 +131,7 @@ alih-alih memakan slot core.
 
 ## Inventaris: sisanya (21 tool registry + 4 route-only)
 
-Hitungan registry per domain, diukur dengan mengimpor registry (`tools/_registry.py` + `tools/groups.py`):
+Jumlah registry per domain, diukur dengan mengimpor registry (`tools/_registry.py` + `tools/groups.py`):
 
 | Domain | Tool registry | Laci |
 |---|---|---|
@@ -181,64 +171,61 @@ Hitungan registry per domain, diukur dengan mengimpor registry (`tools/_registry
 `interaction_ask_user` · `media_generate_image` · `media_speak_aloud` · `tool_open_group`
 
 Domain `interaction` punya satu laci (`interaction_decision`) yang anak satu-satunya adalah
-`interaction_ask_user` — yang route-only, jadi dia menyumbang nol tool registry meski tetap merupakan
-penawaran nyata.
+`interaction_ask_user` — yang route-only, jadi dia menyumbang nol tool registry meski tetap tawaran nyata.
 
 ---
 
 ## Tier: siapa boleh memanggil apa
 
-Dua sumbu independen, sering tertukar:
+Dua sumbu yang independen:
 
-**Tier akses** — paket mana yang boleh memakai tool itu. Dibaca live dari `ToolSpec.min_plan`. Dalam
-praktik hanya dua nilai yang dipakai: `free` dan `guard`. Tidak ada tool khusus `pro` atau `bundle`.
-Tool bertanda `admin-owner` ditolak untuk setiap client yang dilayani, terlepas dari paketnya, karena
-mutasinya berdampak ke seluruh token bot:
+**Access tier** — paket mana yang boleh memakai tool-nya. Dibaca langsung dari `ToolSpec.min_plan`. Dalam
+praktik hanya dua nilai yang dipakai: `free` dan `guard`. Tidak ada tool khusus `pro` atau `bundle`. Tool
+bertanda `admin-owner` ditolak untuk setiap klien yang dilayani, terlepas dari paketnya, karena mutasinya
+mempengaruhi token bot seluruhnya:
 
 ```
 telegram_set_bot_commands · telegram_set_bot_name · telegram_set_bot_description
 ```
 
-**Tier eksposur** — kapan schema-nya mencapai model: `ALWAYS_ON` (11), anak laci (94 tool registry + 3
-nama route-only), `ROUTE_ONLY` (4), atau `CONDITIONAL_TOOLS` (1: `proactive_resolve`, hanya ditawarkan
-di giliran yang memang punya handoff untuk diselesaikan).
+**Exposure tier** — kapan skemanya mencapai model: `ALWAYS_ON` (11), anak laci (94 tool registry + 3 nama
+route-only), `ROUTE_ONLY` (4), atau `CONDITIONAL_TOOLS` (1: `proactive_resolve`, hanya ditawarkan di giliran
+yang memang punya handoff untuk diselesaikan).
 
-Tool `free` tetap bisa tidur di laci. Tool `admin-owner` tetap punya tier eksposur. Dua sumbu itu tidak
-saling menyiratkan.
+Tool `free` tetap bisa tidur di dalam laci. Tool `admin-owner` tetap punya exposure tier. Dua sumbu itu
+tidak saling menyiratkan.
 
 ---
 
-## Yang sengaja tidak bisa dilakukan tool-nya
-
-Layak dinyatakan, karena "100 tool" mengundang asumsi yang salah:
+## Yang tidak bisa dilakukan tool-nya
 
 | Tidak bisa | Kenapa |
 |---|---|
 | Menerima argumen `profile_id` | Transport yang menempelkan `ProfileContext`. Tool yang menerima profile id bisa mengirim sebagai identitas yang salah — kelas bug terburuk di agent multi-identitas |
-| Menyimpan session Telethon dari client | Dihapus atas keputusan pemilik. Tidak ada tool yang menerima session string, tidak ada yang disimpan |
-| Membaca data tenant lain | Store diselesaikan lewat tenant giliran yang sedang berjalan. Korpus RAG tambahan punya row-level security dengan GUC tenant |
+| Menyimpan session Telethon dari klien | Dihapus atas keputusan pemilik. Tidak ada tool yang menerima session string, tidak ada yang disimpan |
+| Membaca data tenant lain | Store-nya resolve lewat tenant giliran yang sedang berjalan. Korpus RAG-nya tambahan punya row-level security dengan tenant GUC |
 | Mengirim broadcast di luar kuotanya | Broadcast bermeter per paket dengan clamp rate agregat |
-| Mengubah policy atau kredensialnya sendiri | Protected path butuh pemilik, dan method internal-harm ditolak deployment-wide |
-| Menjangkau chat yang bot-nya tidak pernah ditambahkan | Itu fakta platform, bukan keterbatasan untuk diakali. Blok `[SURFACE]` memberi tahu model jangkauan sebenarnya tiap giliran, termasuk celahnya |
+| Mengubah kebijakan atau kredensialnya sendiri | Protected path butuh pemilik, dan method internal-harm ditolak deployment-wide |
+| Menjangkau chat yang bot-nya belum pernah ditambahkan | Fakta platform, bukan keterbatasan untuk diakali. Blok `[SURFACE]` memberi tahu model jangkauan sebenarnya tiap giliran, termasuk celahnya |
 
 ---
 
-## Penawaran route-only
+## Tawaran route-only
 
-Empat tool dirakit di luar registry `ToolSpec` tapi tetap penawaran nyata ke model:
+Empat tool dirakit di luar registry `ToolSpec` tapi tetap tawaran nyata untuk model:
 
 | Tool | Fungsinya |
 |---|---|
 | `tool_open_group` | Pembukaan laci dua tahap. Enum-nya gabungan nama domain dan kategori |
-| `interaction_ask_user` | Mengirim pertanyaan bertombol. Timeout 90 detik, karena tombol yang memblokir worker selama empat menit lebih buruk daripada yang kedaluwarsa |
+| `interaction_ask_user` | Mengirim pertanyaan dengan tombol. Timeout 90 detik |
 | `media_generate_image` | Menghasilkan byte gambar lewat provider media, lalu mengirimnya |
-| `media_speak_aloud` | Sama, untuk voice note |
+| `media_speak_aloud` | Sama untuk voice note |
 
-Mereka tidak membawa `min_plan`, jadi keempatnya free.
+Mereka tidak membawa `min_plan`, jadi keempatnya gratis.
 
 ---
 
-## Cara memverifikasi angka-angka ini sendiri
+## Memverifikasi angka ini sendiri
 
 Dari repo produk:
 
@@ -248,9 +235,8 @@ from cirrel.tools import _registry as R, groups as G
 print(len(R.BY_NAME), len(G.GROUPS), len(G.DOMAINS), len(G.ALWAYS_ON))"
 ```
 
-Kalau hasilnya bukan `96 30 8 11`, dokumen ini basi dan harus diperbarui — dan itulah jenis klaim yang
-memang seharusnya bisa diperiksa.
+Hasilnya `96 30 8 11`. Kalau yang keluar angka lain, halaman ini sudah basi.
 
 ---
 
-Lanjut: [Paket dan billing](05-paket-dan-billing.md).
+Lanjut: [Paket dan Billing](05-paket-dan-billing.md).

@@ -1,25 +1,22 @@
 # FAQ
 
-> **Status:** current
-> **Diverifikasi terhadap:** `cirrel-agent` @ `f469dd9`, 2026-12-02
-
-Jawaban singkat. Kalau jawabannya "tidak" atau "belum", itu ada di kalimat pertama.
+Jawaban singkat. Kalau jawabannya "tidak" atau "belum", kalimat pertamanya bilang begitu.
 
 ---
 
-### Cirrel itu apa, satu kalimat?
+### Apa itu Cirrel, dalam satu kalimat?
 
-Agent manajemen Telegram — [@cirrelbot](https://t.me/cirrelbot) — yang menjawab, memoderasi, dan
-mengurus sesuatu atas nama satu pemilik akun, dan berhenti minta izin sebelum apa pun yang tidak bisa
+Agent manajemen untuk Telegram — [@cirrelbot](https://t.me/cirrelbot) — yang menjawab, memoderasi dan
+mengurus sesuatu atas nama satu pemilik akun, dan berhenti untuk minta izin sebelum apa pun yang tidak bisa
 dibatalkan.
 
 ---
 
 ### Ini chatbot?
 
-Bukan. Tidak ada framing teman ngobrol, tidak ada produk personality, tidak ada permukaan "ngobrol sama
-AI". Dia diarahkan ke pekerjaan yang masuk lewat Telegram. Lo *bisa* ngobrol dengannya — itu cuma cara lo
-memberi instruksi.
+Bukan. Tidak ada framing teman, tidak ada produk kepribadian, tidak ada permukaan "ngobrol sama AI". Dia
+ditujukan untuk pekerjaan yang masuk ke Telegram. Lo *bisa* ngobrol dengannya — itu cara lo memberi
+instruksi.
 
 ---
 
@@ -31,11 +28,11 @@ Tidak. Buka [@cirrelbot](https://t.me/cirrelbot) di Telegram dan kirim `/start`.
 
 ### Bisa bahasa apa saja?
 
-Sembilan pilihan UI: English, Indonesia, 中文, 日本語, 한국어, Español, Deutsch, Français, dan Other. Diatur
+Sembilan pilihan UI: English, Indonesia, 中文, 日本語, 한국어, Español, Deutsch, Français dan Other. Diatur
 dengan `/start` atau `/language`.
 
-Secara internal dia selalu bekerja dalam bahasa Inggris — prompt, log, hasil tool, catatan riwayat. Dia
-meniru bahasa pesan terakhir lo di jawabannya.
+Di dalam, dia bekerja dalam bahasa Inggris — prompt, log, hasil tool, catatan riwayat. Dia mengikuti bahasa
+pesan terakhir lo untuk balasannya.
 
 ---
 
@@ -48,17 +45,17 @@ meniru bahasa pesan terakhir lo di jawabannya.
 | Pro | 250 ★ / minggu |
 | Bundle | 300 ★ / minggu |
 
-Plus top-up kredit opsional (25/50/100/250/500 Stars, 1 Star = 1 kredit, tidak kedaluwarsa). Harganya
-mingguan, dibayar dengan Telegram Stars. Belum ada paket bulanan.
+Plus top up kredit opsional (25/50/100/250/500 Stars, 1 Star = 1 kredit, tidak pernah kedaluwarsa).
+Harganya mingguan, dibayar dengan Telegram Stars. Belum ada paket bulanan.
 
 ---
 
 ### Kredit itu apa?
 
-**Satu panggilan LLM.** Bukan satu pesan. Satu giliran yang memakai lima tool memakan sekitar enam
+**Satu panggilan model.** Bukan satu pesan. Satu giliran yang memakai lima tool menghabiskan sekitar enam
 kredit, karena tiap iterasi tool-loop adalah satu panggilan.
 
-Itu satuan yang jujur: yang mahal adalah panggilan model, jadi kuotanya menghitung panggilan model.
+Kuotanya menghitung panggilan model karena panggilan model adalah bagian yang mahal.
 
 ---
 
@@ -66,10 +63,10 @@ Itu satuan yang jujur: yang mahal adalah panggilan model, jadi kuotanya menghitu
 
 Dua batas terpisah berlaku:
 
-- **Kredit** — Free 50, Guard 150, Pro 250, Bundle 300 panggilan model per hari (reset tengah malam UTC).
+- **Kredit** — Free 50, Guard 150, Pro 250, Bundle 300 panggilan model per hari (reset 00:00 UTC).
 - **Giliran chat** — Free 15, Guard 100, Pro 300, Bundle 300 per hari.
 
-Mana yang habis dulu, itu yang menghentikan lo. Jadi Free dibatasi 15 giliran/hari, bukan 50 kredit.
+Mana yang habis dulu, itu yang menghentikan lo. Free dibatasi 15 giliran/hari, bukan 50 kredit.
 
 ---
 
@@ -84,74 +81,72 @@ pakai trial lama. Tidak bisa diperpanjang — klaim, pakai, selesai.
 
 ### Kenapa dia minta izin ke gue?
 
-Karena aksinya diklasifikasi sebagai tidak bisa dibatalkan atau tidak dikenal. Mengirim ke orang baru,
-menjanjikan harga, menyentuh uang, membuat bot, mengubah policy — itu menghentikan giliran dan mengirim
+Karena aksinya diklasifikasikan sebagai tidak bisa dibatalkan atau tidak dikenal. Mengirim ke orang asing,
+menjanjikan harga, menyentuh uang, membuat bot, mengubah kebijakan — itu menghentikan giliran dan mengirim
 kartu.
 
-Tekan **Approve** atau **Deny**, atau pakai `/approve <id>` / `/deny <id>`. Call yang persis ditahan
-dijalankan saat disetujui — dia tidak memikir ulang maksudnya. Dan kartunya kedaluwarsa: tidak dijawab 24
-jam, dia stalled permanen.
+Tekan **Setujui** atau **Tolak**, atau pakai `/approve <id>` / `/deny <id>`. Panggilan yang ditahan dijalankan
+apa adanya saat disetujui; dia tidak memikir ulang maksudnya. Kartunya kedaluwarsa: tidak dijawab 24 jam,
+statusnya stalled permanen.
 
 ---
 
-### Bisa matikan prompt persetujuan?
+### Bisa matikan prompt persetujuannya?
 
-Sebagian. `/controlmode full_control` menghapus kartu untuk **tulisan pihak ketiga yang reversible**. Ini
-tetap pada keputusannya:
+Sebagian. `/controlmode full_control` menghapus kartu untuk **penulisan pihak ketiga yang bisa dibatalkan**.
+Ini tetap pada keputusannya:
 
 - Kredensial
 - Pembayaran
 - Pembuatan managed bot
 - Operasi deployment-global
-- Apa pun yang ditolak gerbang internal-harm
+- Apa pun yang ditolak gate internal-harm
 
 Setiap aksi yang lanjut tanpa kartu ditulis ke `full_control_log`, jadi lo diberi tahu setelahnya. "Tanpa
 kartu" berarti "tanpa interupsi", tidak pernah "tanpa catatan".
 
-Hanya pemilik (atau id orang dari tenant itu sendiri) yang bisa mengubahnya. Anggota grup tidak bisa
+Hanya pemilik (atau id milik tenant orang itu sendiri) yang bisa mengubahnya. Anggota grup tidak bisa
 mematikannya.
 
 ---
 
 ### Dia bisa baca chat gue yang lain?
 
-Hanya di permukaan yang memang memungkinkan, dan dia diberi tahu dia sedang di permukaan mana sebelum
-tiap giliran:
+Hanya di surface yang memungkinkan, dan dia diberi tahu sedang di surface mana sebelum tiap giliran:
 
 - **Grup / channel / inline** → tidak. Bot API tidak punya aksesnya.
-- **DM client** → hanya kalau session akun user ada.
-- **Secretary Mode** (menjawab sebagai akun lo sendiri) → ya, saat session-nya ada.
+- **DM klien** → hanya kalau ada session akun pengguna.
+- **Secretary Mode** (menjawab sebagai akun lo sendiri) → ya, saat ada session.
 
-Kalau jangkauannya tidak ada, prompt-nya bilang begitu secara eksplisit — termasuk celahnya — alih-alih
-membiarkan model menebak. Build sebelumnya salah di sini dan menghasilkan penolakan palsu; bug itulah
-yang model surface dibangun untuk membunuh.
+Saat jangkauannya tidak ada, prompt-nya mengatakan itu eksplisit, termasuk celahnya, alih-alih membiarkan
+model menebak. Build sebelumnya salah di titik ini dan menghasilkan penolakan palsu; model surface dibangun
+untuk menghapus mode kegagalan itu.
 
 ---
 
-### Secretary Mode sudah jalan sekarang?
+### Secretary Mode sudah jalan hari ini?
 
 **Belum.** Jalur kodenya ada dan teruji, tapi Telegram belum membuka Chat Automation untuk @cirrelbot. Itu
-rollout platform, bukan saklar yang bisa dinyalakan produk.
+rollout platform, bukan saklar yang bisa dinyalakan produknya.
 
-Halaman Mini App-nya bilang ini terus terang: dia menampilkan walkthrough resmi Telegram dan menawarkan
-satu aksi yang memang ada — membuka @cirrelbot di Telegram. Tanpa spinner, tanpa waitlist, tanpa status
-"terhubung" palsu.
+Halaman Mini App-nya menampilkan panduan dari Telegram sendiri dan menawarkan satu aksi yang ada — membuka
+@cirrelbot di Telegram. Tanpa spinner, tanpa waitlist, tanpa status "terhubung" palsu.
 
 ---
 
-### Dia bisa bikinin bot buat gue?
+### Dia bisa buatkan bot untuk gue?
 
-Bisa — di Guard ke atas. Dia hanya menyimpan metadata non-rahasia: bot id, username, timestamp. Token
+Bisa — di Guard ke atas. Yang disimpan hanya metadata non-rahasia: bot id, username, timestamp. Tokennya
 tidak pernah disimpan.
 
 Membuat managed bot adalah aksi elevated: butuh persetujuan di kedua mode kontrol.
 
 ---
 
-### Di grup dia bisa ngapain?
+### Di grup dia bisa apa?
 
-Moderasi (Guard ke atas): ban, unban, mute, unmute, warn, delete, toggle captcha. Plus tool pesan biasa —
-pin, react, forward, poll, media.
+Moderasi (Guard ke atas): ban, unban, mute, unmute, warn, hapus, toggle captcha. Plus tool pesan biasa — pin,
+react, forward, poll, media.
 
 Dia menjawab kalau disapa dan diam kalau tidak. Pesan grup yang tidak menyapanya tidak memulai giliran.
 
@@ -159,85 +154,85 @@ Dia menjawab kalau disapa dan diam kalau tidak. Pesan grup yang tidak menyapanya
 
 ### Bisa kirim broadcast?
 
-Bisa, di Guard ke atas, sebagai fitur bermeter — bukan sebagai produk pengiriman massal. Guard 100 / Pro
-300 / Bundle 500 kirim per hari, dengan clamp agregat 20 kirim per detik untuk seluruh deployment.
+Bisa, di Guard ke atas, sebagai fitur bermeter bukan produk pengiriman massal. Guard 100 / Pro 300 / Bundle
+500 kirim per hari, dengan clamp agregat 20 kirim per detik di seluruh deployment.
 
 ---
 
 ### Data gue disimpan di mana?
 
-Di PostgreSQL pada VPS deployment, satu folder tenant per client di bawah `data/tenants/`:
+Di PostgreSQL di VPS deployment-nya, dengan satu folder tenant per klien di bawah `data/tenants/`:
 
 | File | Isinya |
 |---|---|
 | `profile.json` | Nama tampilan, timezone, consent koneksi |
-| `memory.json` | Riwayat, catatan, jurnal aksi, id media |
+| `memory.json` | Riwayat, catatan, jurnal aksi, media id |
 | `languages.json` | Pin bahasa lo |
 | `reminders.json` | Pengingat terjadwal |
-| `media.sqlite3` | Id pesan, id file, caption |
+| `media.sqlite3` | Message id, file id, caption |
 
-Secret **tidak** ada di database. Mereka hidup di `.env` di VPS dan direferensikan lewat nama.
+Secret **tidak** ada di database. Mereka tinggal di `.env` di VPS dan dirujuk lewat namanya.
 
 ---
 
 ### Bisa hapus memori gue?
 
-Bisa — dari Mini App, `POST /api/webapp/memory/purge`. Masuk audit.
+Bisa — dari Mini App, `POST /api/webapp/memory/purge`. Teraudit.
 
-Klaim memori yang kedaluwarsa **ditandai**, tidak dihapus, dan klaim duplikat digabung alih-alih
-menumpuk. Klaim yang bisa lo lihat adalah klaim yang punya kutipan di belakangnya.
+Klaim memori yang kedaluwarsa **ditandai**, tidak dihapus, dan klaim duplikat digabung alih-alih menumpuk.
+Setiap klaim yang bisa lo lihat punya kutipan di belakangnya.
 
 ---
 
-### Dia memutuskan apa yang diingat bagaimana?
+### Gimana dia memutuskan apa yang diingat?
 
 Dia menulis **klaim** lewat tool yang mewajibkan kutipan verbatim dari sumbernya. Store-nya menolak secara
-mekanis kutipan yang bukan substring persis. Jadi "gue ingat itu" tanpa tool call adalah kebohongan yang
-dibuat sulit oleh arsitekturnya.
+mekanis kutipan yang bukan substring persis, jadi "gue ingat itu" tanpa pemanggilan tool adalah klaim yang
+sulit dibuat oleh arsitekturnya.
 
-Saat fakta berubah, klaim baru menggantikan yang lama di tempatnya — jejak bertanggalnya tetap disimpan,
-tapi lo tidak akan dapat dua memori yang saling bertentangan.
+Saat fakta berubah, klaim baru menggantikan yang lama di tempatnya — jejak bertanggalnya tetap disimpan, dan
+lo tidak dapat dua memori yang bertentangan.
 
 ---
 
-### Dia suka ngarang?
+### Dia suka mengarang?
 
-Dia dibangun supaya mode kegagalan spesifiknya sulit secara struktural:
+Mode kegagalan spesifiknya dibuat sulit secara struktural:
 
-- **Pencarian:** empat state eksplisit. Meleset dilaporkan sebagai meleset. Hasil web tidak pernah
-  di-ingest ke korpus dokumen lo.
-- **Memori:** kutipan wajib, ditegakkan mekanis.
+- **Pencarian:** empat status eksplisit. Meleset dilaporkan sebagai meleset. Hasil web tidak pernah di-ingest
+  ke korpus dokumen lo.
+- **Memori:** kutipan wajib, ditegakkan secara mekanis.
 - **Laporan:** aturannya "tidak ada temuan dalam cakupan ini", plus cakupannya — tidak pernah "tidak ada
   masalah" telanjang.
-- **Taksiran waktu:** tidak ada tool durasi di sistem ini, jadi model diinstruksikan untuk tidak menaksir.
+- **Taksiran waktu:** tidak ada tool durasi di sistemnya, jadi model tidak menaksir.
 - **Penulisan:** selesaikan → baca → tulis → **baca ulang untuk verifikasi**. Tidak ada klaim tulisan
   berhasil tanpa pembacaan ulang.
 
-Tidak ada sistem yang kebal dari kesalahan model. Bedanya di sini: guardrail-nya kode, bukan kesopanan.
+Tidak ada sistem yang kebal dari kesalahan model. Bedanya di sini, guardrail-nya kode, bukan kesopanan.
 
 ---
 
-### Kalau provider AI-nya down?
+### Kalau provider modelnya mati?
 
-Rantainya **Hy4 Flash → DeepSeek V4.1 Flash**, keduanya lewat satu gateway dengan satu client key. Kalau
-model kepala gagal dengan error *transient* (408/409/425/429/5xx, timeout, koneksi putus), gilirannya
-pindah ke fallback otomatis.
+Rantainya **Hy4 Flash → DeepSeek V4.1 Flash**, keduanya lewat satu gateway dengan satu client key. Kalau model
+kepala gagal dengan error *transien* (408/409/425/429/5xx, timeout, connection reset), gilirannya pindah ke
+fallback otomatis.
 
-Error 4xx **tidak** memicu perpindahan — request atau kredensial yang salah akan ditolak semua model, jadi
-berganti model hanya menyembunyikan penyebabnya.
+Error 4xx **tidak** memicu ganti model — request buruk atau kredensial buruk akan ditolak semua model, jadi
+berganti hanya menyembunyikan penyebabnya.
 
-Tanpa kredensial sama sekali, dia jatuh ke brain lokal deterministik dan mencatatnya di audit trail.
+Tanpa kredensial sama sekali, dia jatuh ke otak lokal yang deterministik dan mencatat itu di jejak audit.
 
 ---
 
 ### Open source?
 
-Tidak. Cirrel adalah produk privat dan closed-source milik Engrix. Repo dokumentasi ini publik supaya user
-dan calon user bisa menilainya dengan jujur.
+Tidak. Cirrel adalah produk privat dan closed-source milik Engrix. Repo dokumentasi ini publik supaya user dan
+calon user bisa menilainya sebelum bicara dengan kami.
 
 ---
 
-### Bisa self-host?
+### Bisa gue self-host?
 
 Kodenya tidak didistribusikan, jadi tidak. Repo produknya privat.
 
@@ -246,28 +241,25 @@ Kodenya tidak didistribusikan, jadi tidak. Repo produknya privat.
 ### Kenapa dokumentasinya dua bahasa?
 
 Bahasa Inggris adalah bahasa primer repo ini; Bahasa Indonesia adalah terjemahan penuh, bukan ringkasan.
-Keduanya dijaga sinkron, dan tiap dokumen membawa baris `Diverifikasi terhadap:` dengan commit yang
-dipakai untuk memeriksanya.
 
-Kalau keduanya berbeda, versi Inggris yang menang dan versi Indonesia adalah bug — tolong laporkan.
+Kalau keduanya berbeda, versi Inggris yang benar dan versi Indonesia yang jadi bug — tolong laporkan.
 
 ---
 
-### Ada dokumen di sini yang bertentangan dengan perilaku bot. Sekarang gimana?
+### Ada halaman di sini yang bertentangan dengan perilaku bot. Gimana?
 
-Buka issue di repo ini. Sertakan dokumennya, bagiannya, dan apa yang sebenarnya dilakukan bot.
+Buka issue di repo ini. Sertakan halamannya, bagiannya, dan apa yang sebenarnya dilakukan bot.
 
-Aturan yang dipakai repo ini: **tidak ada klaim tanpa sumber**. Pertentangan berarti dokumentasinya basi
-atau produknya melenceng — keduanya layak diketahui, dan keduanya bisa diperbaiki.
+Pertentangan berarti halamannya sudah basi atau produknya melenceng. Keduanya layak diketahui.
 
 ---
 
-### Di mana lapor bug atau minta support?
+### Di mana lapor bug atau minta bantuan?
 
-- Support produk: [@engrix](https://t.me/engrix)
+- Dukungan produk: [@engrix](https://t.me/engrix)
 - Pertanyaan pembayaran: `/paysupport` di dalam bot
 - Masalah dokumentasi: issue di repo ini
 
 ---
 
-Kembali ke: [README](../../README.id.md) · [Apa itu Cirrel](01-apa-itu-cirrel.md)
+Kembali ke: [README](../../README.id.md) · [Apa Itu Cirrel](01-apa-itu-cirrel.md)

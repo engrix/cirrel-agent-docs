@@ -1,109 +1,103 @@
-# Cirrel — Dokumentasi
+# Cirrel
 
-> **Status:** current
-> **Diverifikasi terhadap:** `cirrel-agent` @ `f469dd9` (branch `feat/jarvis-closure-f0-f6`), 2026-12-02
-> **Bahasa:** [English](README.md) · [Bahasa Indonesia](README.id.md)
+Cirrel adalah agent manajemen untuk Telegram. Dia membaca apa yang masuk ke sebuah akun, menjawab dan
+memoderasi, lalu berhenti untuk minta izin sebelum melakukan apa pun yang tidak bisa dibatalkan.
 
-Dokumentasi publik untuk **Cirrel** — agent manajemen Telegram yang menjawab, memoderasi, dan
-mengurus sesuatu atas nama satu pemilik akun, dengan gerbang persetujuan di depan setiap tindakan yang
-tidak bisa dibatalkan.
-
-Bot-nya **[@cirrelbot](https://t.me/cirrelbot)**. Dibangun dan dioperasikan oleh **Engrix**
+Bot-nya **[@cirrelbot](https://t.me/cirrelbot)**. Dibuat dan dijalankan oleh **Engrix**
 ([@engrix](https://t.me/engrix) · [github.com/engrix](https://github.com/engrix)).
+
+```
+Lo         →  @cirrelbot  →  baca chat, pilih tool, jawab
+                            ↓
+                        kartu persetujuan, kalau aksinya tidak bisa dibatalkan
+                            ↓
+                        jejak audit dengan hash chain
+```
 
 ---
 
-## Repo ini apa
+## Yang bisa dia lakukan
 
-Ini repo **khusus dokumentasi**. Tidak ada kode produk di sini.
+| | |
+|---|---|
+| Menjawab di chat | Percakapan multi-giliran dengan riwayat 32 giliran, draft streaming langsung, dan rendering kaya — tabel, task list, LaTeX, blok kode |
+| Mengolah media | Membaca foto (6 MB), voice note (12 MB) dan PDF (20 MB); membuat gambar dan voice note dengan cap harian |
+| Mengoperasikan Telegram | Kirim, edit, hapus, pin, react, forward, poll, media group, venue, kontak, dadu, widget |
+| Memoderasi grup | Ban, mute, warn, hapus, captcha — di paket Guard ke atas |
+| Mencari ke luar | Web search berlapis dengan fallback, fetch, map situs, crawl |
+| Mencari di dokumen lo | Retrieval hibrida leksikal + semantik atas korpus yang lo kendalikan, dengan empat status eksplisit supaya "tidak ketemu" dilaporkan sebagai tidak ketemu |
+| Mengingat | Klaim durable, masing-masing disertai kutipan verbatim dari sumbernya, lengkap dengan lineage dan supersession |
+| Menjadwalkan | Pengingat, morning brief, aturan broadcast, aturan automation, ekspor riwayat |
+| Menjalankan perintah | Eksekusi sandbox lewat E2B, sekali pakai atau workspace 30 menit |
+| Menampilkan statusnya | Mini App Telegram untuk paket, pemakaian, persona, memori dan workflow; konsol ops localhost untuk persetujuan dan audit |
 
-Semua yang ditulis di sini bisa ditelusuri ke repo sumber — entah ke sebuah path file di
-`cirrel-agent`, atau ke sebuah nilai yang dibaca langsung dari kodenya. Kalau ada kemampuan yang
-sebagian, belum rilis, atau terhalang Telegram sendiri, dokumennya bilang begitu, bukan
-mengimplikasikan sudah jalan. Tujuan repo ini: pembaca bisa percaya isinya tanpa harus membaca 100 ribu
-baris Python.
+Daftar lengkap 100 aksi yang bisa dipanggil ada di [Kemampuan](docs/id/04-kemampuan.md).
+
+---
+
+## Fakta singkat
 
 | | |
 |---|---|
 | Produk | Cirrel — agent manajemen untuk Telegram |
 | Bot | [@cirrelbot](https://t.me/cirrelbot) |
 | Vendor | Engrix |
-| Runtime | Python 3.11+, nol dependency wajib, PostgreSQL |
+| Runtime | Python 3.11+, tanpa dependensi pihak ketiga wajib, PostgreSQL |
 | Deployment | Dua service systemd di satu VPS di belakang Caddy |
-| Antarmuka | Chat Telegram (utama) + Telegram Mini App + ops console lokal |
+| Antarmuka | Chat Telegram (utama), Mini App Telegram, konsol ops localhost |
+| Paket | Free · Guard 100★/minggu · Pro 250★/minggu · Bundle 300★/minggu |
+| Bahasa | English, Indonesia, 中文, 日本語, 한국어, Español, Deutsch, Français, Other |
 
 ---
 
-## Baca dokumentasinya
+## Dokumentasi
 
-Bahasa Inggris adalah bahasa primer; Bahasa Indonesia adalah terjemahan penuh, bukan ringkasan.
+Bahasa Inggris adalah bahasa primer. Bahasa Indonesia adalah terjemahan penuh, bukan ringkasan.
 
-| # | Dokumen | Menjawab apa |
+| # | Halaman | Isinya |
 |---|---|---|
-| 1 | [Apa itu Cirrel](docs/id/01-apa-itu-cirrel.md) | Konsepnya, prinsip desainnya, dan apa yang sengaja **bukan** dia |
-| 2 | [Mulai pakai](docs/id/02-mulai-pakai.md) | Cara benar-benar memakai @cirrelbot: kontak pertama, command, bahasa, mode kontrol |
-| 3 | [Fitur](docs/id/03-fitur.md) | Semua fitur yang ada, dikelompokkan per pekerjaan, dengan kolom status yang jujur |
-| 4 | [Kemampuan](docs/id/04-kemampuan.md) | 100 aksi yang bisa dipanggil, 8 domain tool, dan cara kerja sistem laci |
-| 5 | [Paket dan billing](docs/id/05-paket-dan-billing.md) | Free/Guard/Pro/Bundle, kredit, kuota harian, harga Stars, free pass 24 jam |
-| 6 | [Batas dan kejujuran](docs/id/06-batas-dan-kejujuran.md) | Batas keras, celah yang diketahui, dan hal-hal yang Cirrel menolak klaim |
-| 7 | [Arsitektur](docs/id/07-arsitektur.md) | Cara dibangunnya, kenapa begitu, dan apa yang jalan di mana |
-| 8 | [FAQ](docs/id/08-faq.md) | Jawaban singkat untuk pertanyaan yang benar-benar ditanyakan orang |
+| 1 | [Apa Itu Cirrel](docs/id/01-apa-itu-cirrel.md) | Desainnya, apa yang sengaja bukan dia, dan tiga hal yang tidak dia lakukan |
+| 2 | [Mulai Pakai](docs/id/02-mulai-pakai.md) | @cirrelbot: kontak pertama, bahasa, command, mode kontrol, persetujuan |
+| 3 | [Fitur](docs/id/03-fitur.md) | Semua fitur dengan status — live, gated, dormant, partial, absent |
+| 4 | [Kemampuan](docs/id/04-kemampuan.md) | 100 aksi, 8 domain, 30 laci, 11 tool always-on |
+| 5 | [Paket dan Billing](docs/id/05-paket-dan-billing.md) | Free/Guard/Pro/Bundle, kredit, kuota, Stars, free pass 24 jam |
+| 6 | [Batas](docs/id/06-batas.md) | Batas keras, batas platform, celah terbuka, perilaku yang dilarang kode |
+| 7 | [Arsitektur](docs/id/07-arsitektur.md) | Dua jalur, pipeline sembilan tahap, enam surface, storage, rantai model, audit |
+| 8 | [FAQ](docs/id/08-faq.md) | Jawaban singkat untuk pertanyaan yang memang ditanyakan |
 
-English version: [`docs/en/`](docs/en/) — 1:1 dengan versi Indonesia.
-
----
-
-## Ringkasan satu paragraf
-
-Cirrel bukan chatbot yang lo ajak ngobrol. Dia agent yang lo arahkan ke **pekerjaan akun Telegram lo
-sendiri**: dia membaca apa yang masuk, memutuskan hal-hal rutin, dan mengganggu lo hanya kalau
-keputusannya memang milik lo. Apa pun yang tidak bisa dibatalkan — mengirim ke orang baru, menjanjikan
-harga, menyentuh uang, mengubah policy-nya sendiri — berhenti dan minta izin. Setiap tindakan yang dia
-ambil masuk ke audit trail append-only dengan hash chain, jadi "dia ngapain aja selama gue pergi"
-punya jawaban faktual, bukan ringkasan yang ditulis model yang sama yang mengerjakannya.
-
-Itu niat desainnya. Apakah sebuah fitur tertentu sudah hidup hari ini adalah pertanyaan terpisah, dan
-[Fitur](docs/id/03-fitur.md) menjawabnya per fitur dengan status, bukan dengan bahasa marketing.
+English: [`docs/en/`](docs/en/) — satu halaman untuk tiap halaman Indonesia.
 
 ---
 
-## Cara menjaga dokumentasi ini tetap benar
+## Cara memakainya
 
-Dokumentasi yang melenceng lebih buruk daripada tidak ada dokumentasi, jadi repo ini punya satu aturan:
+1. Buka [@cirrelbot](https://t.me/cirrelbot) dan kirim `/start`.
+2. Pilih bahasa.
+3. Tanya sesuatu. Tidak ada sintaks command yang perlu dihafal — `/help` menampilkan sembilan command
+   kalau lo butuh.
 
-> **Tidak ada klaim tanpa sumber.** Setiap pernyataan yang tidak jelas di `docs/` menyebut file,
-> konstanta, atau command asalnya.
+Mode kontrol default adalah `approval`: apa pun yang tidak bisa dibatalkan akan berhenti dan mengirim
+kartu berisi tombol Setujui dan Tolak. `/controlmode full_control` menghapus kartu untuk penulisan pihak
+ketiga yang bisa dibatalkan, dan tetap mempertahankannya untuk kredensial, pembayaran, pembuatan bot, dan
+operasi deployment-global.
 
-Kalau produknya berubah:
-
-1. Baca ulang sumbernya (`README.md`, `docs/reference/*.md`, `config/limits.py`,
-   `billing/entitlements.py`, `billing/subscription.py`, `tools/_registry.py` di `cirrel-agent`).
-2. Perbarui dokumen Inggris dulu — dia sumber kebenaran untuk repo ini.
-3. Cerminkan perubahan yang sama ke dokumen Indonesia. Struktur sama, angka sama.
-4. Naikkan baris `Diverifikasi terhadap:` di atas file yang lo sentuh, dengan short SHA commit baru dan
-   tanggalnya.
-5. Perbarui `README.md` dan `README.id.md` kalau peta dokumennya berubah.
-
-Dokumen yang baris `Diverifikasi terhadap:`-nya lebih tua daripada kode yang dijelaskannya adalah
-**draft**, dan harus diperlakukan begitu.
+Panduan lengkap: [Mulai Pakai](docs/id/02-mulai-pakai.md).
 
 ---
 
-## Yang sengaja tidak ada di sini
+## Yang tidak ada di repo ini
 
-- **Tidak ada kredensial, token, DSN, atau session string.** Selamanya, di file mana pun.
-- **Tidak ada rencana internal, backlog, atau catatan sprint.** Itu hidup di repo produk.
-- **Tidak ada janji roadmap.** Fitur yang tidak ada di kode tidak ada di dokumen ini.
-- **Tidak ada angka benchmark yang tidak diukur.** Kalau ada angka, dia dibaca dari kode atau dari
-  probe langsung.
+- **Tidak ada kode produk.** Cirrel closed source.
+- **Tidak ada kredensial, token atau DSN.**
+- **Tidak ada roadmap.** Fitur yang tidak ada di kode tidak ada di halaman ini.
+- **Tidak ada benchmark yang tidak diukur.** Setiap angka di sini dibaca dari kode produk atau probe
+  langsung, dan `scripts/verify_claims.py` membaca ulang nilai itu dari repo produk lalu
+  membandingkannya dengan halaman ini.
 
 ---
 
-## Lisensi dan kontak
+## Bantuan
 
-Cirrel adalah produk privat dan closed-source milik Engrix. Dokumentasi ini dipublikasikan supaya user
-dan calon user bisa menilainya dengan jujur.
-
-- Support: [@engrix](https://t.me/engrix)
-- Pertanyaan pembayaran dan billing: pakai `/paysupport` di dalam bot
-- Masalah dengan dokumentasi ini: buka issue di repo ini
+- Dukungan produk: [@engrix](https://t.me/engrix)
+- Pembayaran dan billing: `/paysupport` di dalam bot
+- Masalah dokumentasi: buka issue di repo ini

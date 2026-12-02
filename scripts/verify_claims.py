@@ -123,13 +123,36 @@ def main() -> int:
     id_ids = sorted(name.split("-")[0] for name in id_files)
     check("EN/ID numbering parity", en_ids, id_ids)
 
-    # Every doc carries a verification line.
-    missing_stamp = [
-        str(p.relative_to(DOCS))
-        for p in list((DOCS / "docs" / "en").glob("*.md")) + list((DOCS / "docs" / "id").glob("*.md"))
-        if "f469dd9" not in p.read_text(encoding="utf-8")[:600]
+    # Pages must read as product documentation, not as a status report about the
+    # docs themselves. Both patterns below are rejected: the audit header block
+    # (Status / Verified against / Sources) and prose that narrates the document.
+    meta_header = re.compile(
+        r"^> \*\*(Status|Verified against|Diverifikasi terhadap|Languages|Bahasa|Sources)\*\*",
+        re.MULTILINE,
+    )
+    self_narration = [
+        "This page exists",
+        "this document is stale",
+        "this repo exists",
+        "the whole point of this repo",
+        "most documentation leaves out",
+        "worth reading twice",
+        "Dokumen ini basi",
+        "repo ini ada",
+        "layak dibaca dua kali",
     ]
-    check("every doc has the verified-against stamp", missing_stamp, [])
+    doc_files = sorted((DOCS / "docs" / "en").glob("*.md")) + sorted((DOCS / "docs" / "id").glob("*.md"))
+    header_leaks = []
+    narration_leaks = []
+    for path in doc_files:
+        text = path.read_text(encoding="utf-8")
+        if meta_header.search(text):
+            header_leaks.append(str(path.relative_to(DOCS)))
+        for phrase in self_narration:
+            if phrase in text:
+                narration_leaks.append(f"{path.relative_to(DOCS)} :: {phrase}")
+    check("no audit header block in any page", header_leaks, [])
+    check("no prose narrating the document itself", narration_leaks, [])
 
     # The numbers we quote must appear in both language trees.
     numeric_claims = ["96", "30", "11", "250", "300", "100", "750"]
